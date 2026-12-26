@@ -1,0 +1,692 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isNewsAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'daan123456780@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHeroId(heroId) {
+      return heroId is string && heroId in [
+        'meerkat',
+        'jaguar',
+        'fennec',
+        'polar_bear',
+        'eagle',
+        'crocodile',
+        'komodo',
+        'sea_turtle',
+        'panda',
+        'night_wolf',
+        'crystal_lynx'
+      ];
+    }
+
+    function isValidMapId(mapId) {
+      return mapId is string && mapId in [
+        'savanna',
+        'jungle',
+        'desert',
+        'tundra',
+        'mountains',
+        'swamp',
+        'volcano',
+        'ocean',
+        'bamboo',
+        'nightwood',
+        'crystal'
+      ];
+    }
+
+    function isValidOutfitId(outfitId) {
+      return outfitId is string && outfitId in [
+        'default',
+        'grey_hoodie',
+        'red_cape',
+        'safari',
+        'ninja',
+        'swamp_cloak',
+        'pirate',
+        'arctic_coat',
+        'volcano_armor',
+        'samurai',
+        'royal',
+        'golden_fur',
+        'shadow_aura',
+        'neon_glow',
+        'emerald_spirit',
+        'lava_king'
+      ];
+    }
+
+    function isValidIconId(iconId) {
+      return iconId is string && iconId in [
+        'meerkat',
+        'crown',
+        'shield',
+        'flame',
+        'crystal',
+        'paw',
+        'sword',
+        'moon',
+        'banana',
+        'bolt',
+        'compass',
+        'star'
+      ];
+    }
+
+    function isClubMember(clubId) {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid));
+    }
+
+    function isClubOwner(clubId) {
+      return isVerifiedUser() && get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid;
+    }
+
+    // ==================== LEADERBOARD ====================
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'score',
+          'highestLevel',
+          'kills',
+          'heroId',
+          'outfitId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'score',
+          'highestLevel',
+          'kills',
+          'heroId',
+          'outfitId',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 24
+        && data.displayName.matches('^[a-zA-Z0-9_\\- \\.]+$')
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 50000000
+        && data.highestLevel is int
+        && data.highestLevel >= 1
+        && data.highestLevel <= 110
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 100000
+        && isValidHeroId(data.heroId)
+        && isValidOutfitId(data.outfitId)
+        && data.updatedAt is timestamp;
+    }
+
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if resource.data.score >= 0
+        && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'score',
+          'highestLevel',
+          'kills',
+          'heroId',
+          'outfitId',
+          'updatedAt'
+        ])
+        && (incoming().score >= existing().score || incoming().highestLevel >= existing().highestLevel);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid;
+    }
+
+    // ==================== PUBLIC PROFILES (ZERO PII) ====================
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'friendCode',
+          'iconId',
+          'titleId',
+          'heroId',
+          'outfitId',
+          'highestLevel',
+          'highScore',
+          'clubId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'friendCode',
+          'iconId',
+          'titleId',
+          'heroId',
+          'outfitId',
+          'highestLevel',
+          'highScore',
+          'clubId',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 24
+        && data.displayName.matches('^[a-zA-Z0-9_\\- \\.]+$')
+        && data.friendCode is string
+        && data.friendCode.size() >= 6
+        && data.friendCode.size() <= 8
+        && data.friendCode.matches('^[A-Z0-9]+$')
+        && isValidIconId(data.iconId)
+        && data.titleId is string
+        && data.titleId.size() >= 2
+        && data.titleId.size() <= 32
+        && data.titleId.matches('^[a-z_]+$')
+        && isValidHeroId(data.heroId)
+        && isValidOutfitId(data.outfitId)
+        && data.highestLevel is int
+        && data.highestLevel >= 1
+        && data.highestLevel <= 110
+        && data.highScore is int
+        && data.highScore >= 0
+        && data.highScore <= 50000000
+        && data.clubId is string
+        && data.clubId.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    match /publicProfiles/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if resource.data.highestLevel >= 1
+        && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidPublicProfile(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().friendCode == existing().friendCode
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'iconId',
+          'titleId',
+          'heroId',
+          'outfitId',
+          'highestLevel',
+          'highScore',
+          'clubId',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid;
+    }
+
+    // ==================== ADMIN-ONLY NEWS ====================
+    function isValidNewsPost(data) {
+      return data.keys().hasAll([
+          'title',
+          'body',
+          'category',
+          'authorUid',
+          'authorName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'body',
+          'category',
+          'imageDataUrl',
+          'authorUid',
+          'authorName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 90
+        && data.body is string
+        && data.body.size() >= 2
+        && data.body.size() <= 2000
+        && data.category is string
+        && data.category in ['Update', 'Nieuw', 'Event', 'Belangrijk']
+        && (!('imageDataUrl' in data) || (
+          data.imageDataUrl is string
+          && data.imageDataUrl.size() <= 280000
+          && (data.imageDataUrl == '' || data.imageDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+        ))
+        && isValidId(data.authorUid)
+        && data.authorUid == request.auth.uid
+        && data.authorName is string
+        && data.authorName.size() >= 2
+        && data.authorName.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /news/{postId} {
+      // Everyone can read news announcements
+      allow get: if isValidId(postId);
+      allow list: if resource.data.createdAt is timestamp
+        && request.query.limit <= 25;
+
+      // Exclusively daan123456780@gmail.com may create, update, or delete news
+      allow create: if isNewsAdmin()
+        && isValidId(postId)
+        && isValidNewsPost(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isNewsAdmin()
+        && isValidId(postId)
+        && isValidNewsPost(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'body',
+          'category',
+          'imageDataUrl',
+          'authorName',
+          'updatedAt'
+        ]);
+
+      allow delete: if isNewsAdmin()
+        && isValidId(postId);
+    }
+
+    // ==================== CLUBS & CO-OP ARENAS ====================
+    function isValidClub(data) {
+      return data.keys().hasAll([
+          'name',
+          'tag',
+          'description',
+          'mapId',
+          'accentColor',
+          'ownerUid',
+          'memberCount',
+          'clubScore',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'tag',
+          'description',
+          'mapId',
+          'accentColor',
+          'ownerUid',
+          'memberCount',
+          'clubScore',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 3
+        && data.name.size() <= 32
+        && data.tag is string
+        && data.tag.size() >= 2
+        && data.tag.size() <= 6
+        && data.tag.matches('^[A-Z0-9]+$')
+        && data.description is string
+        && data.description.size() <= 180
+        && isValidMapId(data.mapId)
+        && data.accentColor is string
+        && data.accentColor.matches('^#[0-9A-Fa-f]{6}$')
+        && isValidId(data.ownerUid)
+        && data.memberCount is int
+        && data.memberCount >= 1
+        && data.memberCount <= 50
+        && data.clubScore is int
+        && data.clubScore >= 0
+        && data.clubScore <= 500000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /clubs/{clubId} {
+      allow get: if isValidId(clubId);
+      allow list: if resource.data.memberCount >= 1
+        && request.query.limit <= 30;
+
+      allow create: if isVerifiedUser()
+        && isValidId(clubId)
+        && isValidClub(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().clubScore == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(clubId)
+        && isValidClub(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'tag',
+              'description',
+              'mapId',
+              'accentColor',
+              'memberCount',
+              'clubScore',
+              'updatedAt'
+            ])
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && (
+              (incoming().memberCount == existing().memberCount + 1 && !exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)) && existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)))
+              || (incoming().memberCount == existing().memberCount - 1 && exists(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)) && !existsAfter(/databases/$(database)/documents/clubs/$(clubId)/members/$(request.auth.uid)))
+            )
+          )
+          || (
+            isClubMember(clubId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['clubScore', 'updatedAt'])
+            && incoming().clubScore >= existing().clubScore
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(clubId)
+        && existing().ownerUid == request.auth.uid;
+
+      // Club Members
+      function isValidMember(data) {
+        return data.keys().hasAll([
+            'uid',
+            'displayName',
+            'iconId',
+            'titleId',
+            'heroId',
+            'outfitId',
+            'role',
+            'ready',
+            'joinedAt'
+          ])
+          && data.keys().hasOnly([
+            'uid',
+            'displayName',
+            'iconId',
+            'titleId',
+            'heroId',
+            'outfitId',
+            'role',
+            'ready',
+            'joinedAt'
+          ])
+          && isValidId(data.uid)
+          && data.uid == request.auth.uid
+          && data.displayName is string
+          && data.displayName.size() >= 2
+          && data.displayName.size() <= 24
+          && isValidIconId(data.iconId)
+          && data.titleId is string
+          && data.titleId.size() <= 32
+          && isValidHeroId(data.heroId)
+          && isValidOutfitId(data.outfitId)
+          && data.role is string
+          && data.role in ['owner', 'member']
+          && data.ready is bool
+          && data.joinedAt is timestamp;
+      }
+
+      match /members/{uid} {
+        allow get: if isValidId(clubId) && isValidId(uid);
+        allow list: if isValidId(clubId) && resource.data.uid is string && request.query.limit <= 50;
+
+        allow create: if isVerifiedUser()
+          && isValidId(clubId)
+          && isValidId(uid)
+          && uid == request.auth.uid
+          && isValidMember(incoming())
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'owner' && getAfter(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid)
+            || (incoming().role == 'member' && exists(/databases/$(database)/documents/clubs/$(clubId)))
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(clubId)
+          && isValidId(uid)
+          && uid == request.auth.uid
+          && isValidMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'iconId',
+            'titleId',
+            'heroId',
+            'outfitId',
+            'ready'
+          ]);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(clubId)
+          && isValidId(uid)
+          && (uid == request.auth.uid || isClubOwner(clubId));
+      }
+
+      // Club Chat Messages (strictly member-only!)
+      function isValidClubMessage(data) {
+        return data.keys().hasAll(['uid', 'displayName', 'text', 'createdAt'])
+          && data.keys().hasOnly(['uid', 'displayName', 'text', 'createdAt'])
+          && isValidId(data.uid)
+          && data.uid == request.auth.uid
+          && data.displayName is string
+          && data.displayName.size() >= 2
+          && data.displayName.size() <= 24
+          && data.text is string
+          && data.text.size() >= 1
+          && data.text.size() <= 240
+          && data.createdAt is timestamp;
+      }
+
+      match /messages/{msgId} {
+        allow get: if isValidId(clubId) && isValidId(msgId) && isClubMember(clubId);
+        allow list: if isValidId(clubId) && isClubMember(clubId) && resource.data.createdAt is timestamp && request.query.limit <= 40;
+
+        allow create: if isValidId(clubId)
+          && isValidId(msgId)
+          && isClubMember(clubId)
+          && isValidClubMessage(incoming())
+          && incoming().createdAt == request.time;
+
+        allow delete: if isValidId(clubId)
+          && isValidId(msgId)
+          && (isClubOwner(clubId) || (isClubMember(clubId) && existing().uid == request.auth.uid));
+      }
+
+      // Club Live Co-op Presence (strictly member-only!)
+      function isValidPresence(data) {
+        return data.keys().hasAll([
+            'uid',
+            'displayName',
+            'heroId',
+            'outfitId',
+            'x',
+            'y',
+            'angle',
+            'score',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'uid',
+            'displayName',
+            'heroId',
+            'outfitId',
+            'x',
+            'y',
+            'angle',
+            'score',
+            'updatedAt'
+          ])
+          && isValidId(data.uid)
+          && data.uid == request.auth.uid
+          && data.displayName is string
+          && data.displayName.size() >= 2
+          && data.displayName.size() <= 24
+          && isValidHeroId(data.heroId)
+          && isValidOutfitId(data.outfitId)
+          && data.x is number && data.x >= 0 && data.x <= 4000
+          && data.y is number && data.y >= 0 && data.y <= 3000
+          && data.angle is number && data.angle >= -10 && data.angle <= 10
+          && data.score is int && data.score >= 0 && data.score <= 50000000
+          && data.updatedAt is timestamp;
+      }
+
+      match /presence/{uid} {
+        allow get: if isValidId(clubId) && isValidId(uid) && isClubMember(clubId);
+        allow list: if isValidId(clubId) && isClubMember(clubId) && resource.data.uid is string && request.query.limit <= 12;
+
+        allow create, update: if isValidId(clubId)
+          && isValidId(uid)
+          && uid == request.auth.uid
+          && isClubMember(clubId)
+          && isValidPresence(incoming())
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(clubId)
+          && isValidId(uid)
+          && uid == request.auth.uid;
+      }
+    }
+
+    // ==================== FRIEND REQUESTS ====================
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll([
+          'fromUid',
+          'toUid',
+          'fromName',
+          'fromIcon',
+          'fromTitle',
+          'toName',
+          'toIcon',
+          'toTitle',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fromUid',
+          'toUid',
+          'fromName',
+          'fromIcon',
+          'fromTitle',
+          'toName',
+          'toIcon',
+          'toTitle',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && data.fromName is string && data.fromName.size() >= 2 && data.fromName.size() <= 24
+        && isValidIconId(data.fromIcon)
+        && data.fromTitle is string && data.fromTitle.size() <= 32
+        && data.toName is string && data.toName.size() >= 2 && data.toName.size() <= 24
+        && isValidIconId(data.toIcon)
+        && data.toTitle is string && data.toTitle.size() <= 32
+        && data.status is string && data.status in ['pending', 'accepted']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /friendRequests/{reqId} {
+      allow get: if isVerifiedUser()
+        && isValidId(reqId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid)
+        && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reqId)
+        && isValidFriendRequest(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reqId)
+        && existing().toUid == request.auth.uid
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reqId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+  }
+}

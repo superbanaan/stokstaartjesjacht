@@ -1,0 +1,6 @@
+{
+  "name": "Kustwacht",
+  "description": "Bestuur een Nederlandse reddingsboot over de Noordzee, verzamel reddingsboeien, ontwijk zeemijnen en verdedig de kustlijn.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

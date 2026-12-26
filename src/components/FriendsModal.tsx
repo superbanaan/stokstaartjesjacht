@@ -1,0 +1,384 @@
+import React, { useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  Check,
+  Copy,
+  LogIn,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { getProfileTitleById, HEROES } from '../game/catalog';
+import { AvatarIconId, PlayerProgress } from '../game/types';
+import {
+  acceptFriendRequest,
+  deriveFriendCode,
+  fetchFriendRequests,
+  fetchPublicProfiles,
+  FriendRequestDoc,
+  PublicProfile,
+  removeFriendRequest,
+  sendFriendRequest,
+} from '../firebase/social';
+import { ProfileIcon } from './ProfileIcon';
+
+interface FriendsModalProps {
+  open: boolean;
+  user: User | null;
+  progress: PlayerProgress;
+  onSignIn: () => Promise<void>;
+  onClose: () => void;
+}
+
+export const FriendsModal: React.FC<FriendsModalProps> = ({
+  open,
+  user,
+  progress,
+  onSignIn,
+  onClose,
+}) => {
+  const [requests, setRequests] = useState<FriendRequestDoc[]>([]);
+  const [profiles, setProfiles] = useState<PublicProfile[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const myCode = user ? deriveFriendCode(user.uid) : null;
+  const me = {
+    displayName: progress.displayName || user?.displayName?.slice(0, 24) || 'Stokstaart',
+    iconId: (progress.profileIcon || 'meerkat') as AvatarIconId,
+    titleId: progress.profileTitle || 'scout',
+  };
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [reqs, profs] = await Promise.all([
+        user ? fetchFriendRequests() : Promise.resolve([]),
+        fetchPublicProfiles(50),
+      ]);
+      setRequests(reqs);
+      setProfiles(profs);
+    } catch {
+      setError('Kon vriendenlijst nu niet laden.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) load();
+  }, [open, user?.uid]);
+
+  if (!open) return null;
+
+  const accepted = requests.filter((r) => r.status === 'accepted');
+  const incoming = requests.filter((r) => r.status === 'pending' && user && r.toUid === user.uid);
+  const outgoing = requests.filter((r) => r.status === 'pending' && user && r.fromUid === user.uid);
+
+  const relatedUids = new Set<string>();
+  if (user) relatedUids.add(user.uid);
+  for (const r of requests) {
+    relatedUids.add(r.fromUid);
+    relatedUids.add(r.toUid);
+  }
+
+  const trimmed = search.trim().toLowerCase();
+  const filteredProfiles = profiles.filter((p) => {
+    if (relatedUids.has(p.uid)) return false;
+    if (!trimmed) return true;
+    return (
+      p.displayName.toLowerCase().includes(trimmed) ||
+      p.friendCode.toLowerCase().includes(trimmed)
+    );
+  });
+
+  const handleCopy = async () => {
+    if (!myCode) return;
+    try {
+      await navigator.clipboard.writeText(myCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleSend = async (target: PublicProfile) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await sendFriendRequest(me, target);
+      setNotice(`Vriendschapsverzoek gestuurd naar ${target.displayName}!`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verzoek versturen mislukt.');
+    }
+  };
+
+  const handleAccept = async (reqId: string) => {
+    try {
+      await acceptFriendRequest(reqId);
+      setNotice('Vriend toegevoegd!');
+      await load();
+    } catch {
+      setError('Kon verzoek niet accepteren.');
+    }
+  };
+
+  const handleRemove = async (reqId: string) => {
+    try {
+      await removeFriendRequest(reqId);
+      await load();
+    } catch {
+      setError('Kon vriend niet verwijderen.');
+    }
+  };
+
+  const getHeroName = (hId: string) => HEROES.find((h) => h.id === hId)?.name ?? 'Stokstaart';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5">
+      <div className="flex w-full max-w-2xl max-h-[90dvh] flex-col overflow-hidden rounded-3xl border border-amber-300/35 bg-[#1e150e] text-[#fff6e5] shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-amber-200/15 bg-[#2a1d13] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <Users size={22} className="text-sky-400" />
+            <div>
+              <h2 className="text-xl font-black tracking-tight">Vrienden</h2>
+              <p className="text-xs text-amber-100/70">
+                Zoek spelers op naam of vriendcode en bouw je team op
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
+            aria-label="Sluiten"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {!user ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-4">
+              <div className="text-xs font-bold text-amber-100">
+                Log in met Google om je eigen vriendcode te krijgen en vrienden toe te voegen.
+              </div>
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-black text-[#231407] cursor-pointer"
+              >
+                <LogIn size={14} /> Inloggen
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between rounded-2xl border border-sky-400/25 bg-[#231810] px-4 py-3">
+              <div>
+                <div className="text-[11px] font-bold text-sky-300/90">Jouw vriendcode</div>
+                <div className="text-lg font-black tracking-widest text-white">{myCode}</div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? 'Gekopieerd' : 'Kopieer code'}
+              </button>
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-xl border border-red-400/40 bg-red-950/60 px-3.5 py-2 text-xs font-bold text-red-200">
+              {error}
+            </div>
+          )}
+          {notice && (
+            <div className="rounded-xl border border-emerald-400/40 bg-emerald-950/60 px-3.5 py-2 text-xs font-bold text-emerald-200">
+              {notice}
+            </div>
+          )}
+
+          {/* Incoming requests */}
+          {incoming.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-black uppercase tracking-wider text-amber-300">
+                Inkomende verzoeken ({incoming.length})
+              </h3>
+              {incoming.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/30 bg-[#2a1d13] p-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ProfileIcon iconId={r.fromIcon} size={22} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-white truncate">{r.fromName}</div>
+                      <div className="text-[11px] text-amber-200/70 truncate">
+                        {getProfileTitleById(r.fromTitle).label}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleAccept(r.id)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-[#0d2214] cursor-pointer"
+                    >
+                      <Check size={13} /> Accepteren
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(r.id)}
+                      className="rounded-lg bg-white/10 p-1.5 text-red-200 hover:bg-red-500/25 cursor-pointer"
+                      aria-label="Weigeren"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Accepted friends */}
+          {user && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                Mijn vrienden ({accepted.length})
+              </h3>
+              {accepted.length === 0 ? (
+                <div className="rounded-2xl border border-white/10 bg-[#261a11] py-6 text-center text-xs text-amber-100/60">
+                  Nog geen vrienden — zoek hieronder een speler om toe te voegen!
+                </div>
+              ) : (
+                accepted.map((r) => {
+                  const otherName = r.fromUid === user.uid ? r.toName : r.fromName;
+                  const otherIcon = r.fromUid === user.uid ? r.toIcon : r.fromIcon;
+                  const otherTitle = r.fromUid === user.uid ? r.toTitle : r.fromTitle;
+                  return (
+                    <div
+                      key={r.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#261a11] p-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProfileIcon iconId={otherIcon} size={22} />
+                        <div className="min-w-0">
+                          <div className="text-sm font-black text-white truncate">{otherName}</div>
+                          <div className="text-[11px] text-amber-200/70 truncate">
+                            {getProfileTitleById(otherTitle).label}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemove(r.id)}
+                        className="rounded-lg bg-white/10 p-1.5 text-red-200 hover:bg-red-500/25 cursor-pointer"
+                        aria-label="Verwijderen"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* Outgoing */}
+          {outgoing.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-black uppercase tracking-wider text-amber-200/70">
+                Verzonden verzoeken ({outgoing.length})
+              </h3>
+              {outgoing.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between rounded-xl bg-[#231810] px-3 py-2 text-xs"
+                >
+                  <span className="font-bold text-amber-100">
+                    Wachten op {r.toName}...
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(r.id)}
+                    className="text-red-300 hover:text-red-200 font-bold cursor-pointer"
+                  >
+                    Annuleer
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Search & Add Players */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-amber-200">
+              Spelers zoeken &amp; toevoegen
+            </h3>
+            <div className="relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-200/60" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Zoek op spelersnaam of vriendcode..."
+                className="w-full rounded-xl border border-amber-200/20 bg-[#140d08] py-2.5 pl-9 pr-3 text-sm text-white outline-none focus:border-sky-400"
+              />
+            </div>
+
+            {loading ? (
+              <div className="py-6 text-center text-xs text-amber-200/70">Zoeken...</div>
+            ) : filteredProfiles.length === 0 ? (
+              <div className="py-6 text-center text-xs text-amber-100/55">
+                Geen andere spelers gevonden
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {filteredProfiles.slice(0, 12).map((p) => (
+                  <div
+                    key={p.uid}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#261a11] p-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProfileIcon iconId={p.iconId} size={22} />
+                      <div className="min-w-0">
+                        <div className="text-sm font-black text-white truncate">
+                          {p.displayName}{' '}
+                          <span className="text-[10px] font-bold text-amber-300/75">
+                            #{p.friendCode}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-amber-200/70 truncate">
+                          {getProfileTitleById(p.titleId).label} • {getHeroName(p.heroId)} • Lvl{' '}
+                          {p.highestLevel}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!user}
+                      onClick={() => handleSend(p)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-black text-[#0a1d2a] hover:bg-sky-400 cursor-pointer disabled:opacity-40"
+                    >
+                      <UserPlus size={13} /> Toevoegen
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

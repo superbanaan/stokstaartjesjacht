@@ -1,0 +1,385 @@
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { LogIn, LogOut, RefreshCw, Trash2, Trophy, X } from 'lucide-react';
+import { auth } from '../firebase/config';
+import {
+  deleteMyLeaderboardEntry,
+  fetchLeaderboard,
+  LeaderboardEntry,
+  sanitizeDisplayName,
+  signInForLeaderboard,
+  signOutLeaderboard,
+  submitLeaderboardEntry,
+} from '../firebase/leaderboard';
+import { HeroId, OutfitId } from '../game/types';
+import { HeroAvatar } from './HeroAvatar';
+
+interface LeaderboardModalProps {
+  bestScore: number;
+  highestLevel: number;
+  kills: number;
+  heroId: HeroId;
+  outfitId: OutfitId;
+  onClose: () => void;
+}
+
+const NAME_STORAGE_KEY = 'stokstaart_leaderboard_name_v1';
+
+function readSavedName(user: User | null): string {
+  try {
+    const saved = localStorage.getItem(NAME_STORAGE_KEY);
+    if (saved && saved.trim().length >= 2) return saved.trim().slice(0, 24);
+  } catch {
+    // ignore storage errors
+  }
+  if (user?.displayName) return sanitizeDisplayName(user.displayName);
+  return 'Stokstaart';
+}
+
+function formatErrorMessage(err: unknown): { text: string; isQuota: boolean } {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.toLowerCase().includes('resource-exhausted') || raw.toLowerCase().includes('quota')) {
+    return {
+      text: 'De gratis daglimiet voor de ranglijst is tijdelijk bereikt. Probeer het later opnieuw.',
+      isQuota: true,
+    };
+  }
+  if (raw.toLowerCase().includes('popup-closed-by-user')) {
+    return { text: 'Inloggen geannuleerd.', isQuota: false };
+  }
+  if (raw.toLowerCase().includes('permission-denied') || raw.toLowerCase().includes('missing or insufficient permissions')) {
+    return {
+      text: 'Geen toegang tot de ranglijst. Controleer of je bent ingelogd.',
+      isQuota: false,
+    };
+  }
+  return {
+    text: 'Kon de ranglijst nu niet laden. Controleer je internetverbinding.',
+    isQuota: false,
+  };
+}
+
+export function LeaderboardModal({
+  bestScore,
+  highestLevel,
+  kills,
+  heroId,
+  outfitId,
+  onClose,
+}: LeaderboardModalProps) {
+  const [user, setUser] = useState<User | null>(auth.currentUser);
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [nameInput, setNameInput] = useState<string>(() => readSavedName(auth.currentUser));
+  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<{ text: string; isQuota: boolean } | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      if (u) {
+        setNameInput((prev) => (prev === 'Stokstaart' ? readSavedName(u) : prev));
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const loadEntries = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const list = await fetchLeaderboard(25);
+      setEntries(list);
+    } catch (err) {
+      setErrorMsg(formatErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadEntries();
+  }, [loadEntries]);
+
+  const myEntry = user ? entries.find((e) => e.uid === user.uid) ?? null : null;
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const signedIn = await signInForLeaderboard();
+      setUser(signedIn);
+      setNameInput(readSavedName(signedIn));
+      setNotice('Ingelogd! Plaats nu jouw score in de ranglijst.');
+    } catch (err) {
+      setErrorMsg(formatErrorMessage(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    try {
+      await signOutLeaderboard();
+      setNotice('Uitgelogd.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleanName = sanitizeDisplayName(nameInput);
+    setNameInput(cleanName);
+    try {
+      localStorage.setItem(NAME_STORAGE_KEY, cleanName);
+    } catch {
+      // ignore storage errors
+    }
+
+    setSubmitting(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const res = await submitLeaderboardEntry({
+        displayName: cleanName,
+        score: bestScore,
+        highestLevel,
+        kills,
+        heroId,
+        outfitId,
+      });
+      setNotice(
+        res.saved
+          ? 'Score opgeslagen in de ranglijst!'
+          : 'Je beste score stond al up-to-date in de ranglijst.'
+      );
+      await loadEntries();
+    } catch (err) {
+      setErrorMsg(formatErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!user) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      await deleteMyLeaderboardEntry();
+      setNotice('Jouw score is verwijderd uit de ranglijst.');
+      await loadEntries();
+    } catch (err) {
+      setErrorMsg(formatErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#180E07]/76 backdrop-blur-[4px] p-3 sm:p-5">
+      <div className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl bg-[#321E11]/98 border border-[#FFE14D]/35 shadow-2xl overflow-hidden animate-rise">
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[#FFF8EB]/12 bg-[#26160C]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Trophy className="w-5 h-5 text-[#FFE14D] shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-bold text-[#FFF8EB] leading-tight">
+                Ranglijst
+              </h2>
+              <p className="text-[11px] text-[#FFF8EB]/65 truncate">
+                Top 25 · Jouw beste score:{' '}
+                <strong className="font-mono-num text-[#FFE14D]">
+                  {bestScore.toLocaleString('nl-NL')}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={loadEntries}
+              disabled={loading}
+              aria-label="Ververs ranglijst"
+              className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#FFF8EB]/10 hover:bg-[#FFF8EB]/18 text-[#FFF8EB] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Sluiten"
+              className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#FFF8EB]/10 hover:bg-[#FFF8EB]/18 text-[#FFF8EB] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto touch-pan-y p-4 sm:p-5 space-y-4">
+          {/* Account & Submit panel */}
+          <div className="rounded-xl bg-[#24140B] border border-[#FFF8EB]/12 p-3.5">
+            {!user ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-left">
+                  <div className="text-xs font-semibold text-[#FFF8EB]">
+                    Plaats jouw score online
+                  </div>
+                  <div className="text-[11px] text-[#FFF8EB]/68 mt-0.5">
+                    Log in met Google om jouw naam en record op te slaan.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignIn}
+                  disabled={authBusy}
+                  className="px-4 py-2.5 rounded-lg bg-[#C9422B] hover:bg-[#B23621] text-[#FFF8EB] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{authBusy ? 'Bezig...' : 'Inloggen'}</span>
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[#84E3B0]">
+                    Ingelogd · Level {highestLevel} · {kills} KO
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    disabled={authBusy}
+                    className="inline-flex items-center gap-1 text-[11px] text-[#FFF8EB]/65 hover:text-[#FFF8EB] cursor-pointer"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    Uitloggen
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={nameInput}
+                    maxLength={24}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    placeholder="Jouw spelersnaam"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#3A2314] border border-[#FFF8EB]/20 text-[#FFF8EB] text-sm placeholder:text-[#FFF8EB]/40 focus:outline-none focus:border-[#FFE14D]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-4 py-2 rounded-lg bg-[#FFE14D] hover:bg-[#FFD426] text-[#2B190C] text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {submitting
+                      ? 'Opslaan...'
+                      : myEntry
+                      ? 'Score bijwerken'
+                      : 'Score plaatsen'}
+                  </button>
+                </div>
+
+                {myEntry && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      disabled={submitting}
+                      className="inline-flex items-center gap-1 text-[11px] text-[#E88572] hover:text-[#FFB0A1] cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Verwijder mijn score
+                    </button>
+                  </div>
+                )}
+              </form>
+            )}
+
+            {notice && (
+              <div className="mt-2.5 text-[11px] font-medium text-[#84E3B0]">{notice}</div>
+            )}
+            {errorMsg && (
+              <div className="mt-2.5 text-[11px] font-medium text-[#FF9E8A]">
+                {errorMsg.text}
+              </div>
+            )}
+          </div>
+
+          {/* Ranking List */}
+          <div className="space-y-1.5">
+            {loading && entries.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#FFF8EB]/60">
+                Ranglijst laden...
+              </div>
+            ) : entries.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#FFF8EB]/65">
+                Nog geen scores geplaatst. Wees de eerste!
+              </div>
+            ) : (
+              entries.map((entry, idx) => {
+                const rank = idx + 1;
+                const isMe = user?.uid === entry.uid;
+                const rankStyle =
+                  rank === 1
+                    ? 'bg-[#FFE14D] text-[#2B190C]'
+                    : rank === 2
+                    ? 'bg-[#DCE6EE] text-[#1E2A32]'
+                    : rank === 3
+                    ? 'bg-[#E59C68] text-[#2B1608]'
+                    : 'bg-[#FFF8EB]/10 text-[#FFF8EB]/78';
+
+                return (
+                  <div
+                    key={entry.uid}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border ${
+                      isMe
+                        ? 'bg-[#462917] border-[#FFE14D]/65'
+                        : 'bg-[#26160C]/85 border-[#FFF8EB]/10'
+                    }`}
+                  >
+                    <span
+                      className={`w-6 h-6 rounded-md font-mono-num text-[11px] font-bold flex items-center justify-center shrink-0 ${rankStyle}`}
+                    >
+                      {rank}
+                    </span>
+
+                    <HeroAvatar heroId={entry.heroId} outfit={entry.outfitId} size={32} />
+
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="text-xs font-bold text-[#FFF8EB] truncate">
+                        {entry.displayName}
+                        {isMe && (
+                          <span className="ml-1.5 text-[10px] font-semibold text-[#FFE14D]">
+                            (jij)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#FFF8EB]/60 font-mono-num">
+                        Lvl {entry.highestLevel} · {entry.kills} KO
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-mono-num text-sm font-bold text-[#FFE14D]">
+                        {entry.score.toLocaleString('nl-NL')}
+                      </div>
+                      <div className="text-[9px] text-[#FFF8EB]/50">punten</div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
