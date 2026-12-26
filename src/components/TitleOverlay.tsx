@@ -345,7 +345,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             <button
               type="button"
               onClick={onStart}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-orange-400 to-orange-600 px-6 py-2.5 text-sm sm:text-base font-black text-white shadow-lg shadow-orange-900/50 hover:from-orange-300 hover:to-orange-500 active:scale-[0.98] transition cursor-pointer"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-600 px-6 py-2.5 text-sm sm:text-base font-black text-white shadow-lg shadow-emerald-900/50 hover:from-emerald-300 hover:to-emerald-500 active:scale-[0.98] transition cursor-pointer"
             >
               <Play size={18} fill="currentColor" />
               Spelen
