@@ -830,18 +830,29 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       faceMask.position.set(0, -0.04, 0.17);
       head.add(faceMask);
 
-      // Raised hood cowl framing head when wearing grey hoodie!
+      // Raised hood cowl framing the BACK, TOP, and SIDES of the head —
+      // leaving the entire +Z face, eyes, and snout completely unobstructed!
       if (isHoodie) {
-        const hoodShell = makeMesh(new THREE.SphereGeometry(0.38, 22, 18, 0, Math.PI * 2, 0, Math.PI * 0.68), hoodieMat);
-        hoodShell.rotation.x = -0.38;
-        hoodShell.position.set(0, 0.03, -0.07);
-        hoodShell.scale.set(1.08, 1.02, 1.12);
+        const hoodShellMat = hoodieMat.clone();
+        hoodShellMat.side = THREE.DoubleSide;
+        const hoodShell = makeMesh(
+          new THREE.SphereGeometry(0.39, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          hoodShellMat
+        );
+        // Rotate pole (+Y) straight backward (-Z) so the opening faces the camera (+Z)
+        hoodShell.rotation.x = -Math.PI * 0.5;
+        hoodShell.position.set(0, 0.03, -0.02);
+        hoodShell.scale.set(1.06, 1.04, 1.08);
         head.add(hoodShell);
 
-        // Bright orange inner hood rim visible framing the meerkat face
-        const hoodRim = makeMesh(new THREE.TorusGeometry(0.34, 0.042, 10, 26, Math.PI * 1.28), orangeAccentMat);
-        hoodRim.rotation.z = -Math.PI * 0.14;
-        hoodRim.position.set(0, 0.06, 0.14);
+        // Bright orange inner hood rim framing forehead and cheeks
+        const hoodRim = makeMesh(
+          new THREE.TorusGeometry(0.372, 0.044, 12, 28, Math.PI * 1.36),
+          orangeAccentMat
+        );
+        hoodRim.rotation.z = -Math.PI * 0.18;
+        hoodRim.position.set(0, 0.03, 0.048);
+        hoodRim.scale.set(1.04, 1.02, 1);
         head.add(hoodRim);
       }
 
