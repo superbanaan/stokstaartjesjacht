@@ -172,6 +172,14 @@ const VALID_OUTFITS = new Set<string>([
   'emerald_spirit',
   'lava_king',
   'star_king',
+  'street_hoodie',
+  'jungle_crown',
+  'frost_viking',
+  'sky_armor',
+  'reef_pirate',
+  'magma_scales',
+  'bamboo_monk',
+  'eclipse_cloak',
 ]);
 
 const VALID_MAPS = new Set<string>([
@@ -467,7 +475,7 @@ export async function fetchNews(maxPosts: number = 20): Promise<NewsPost[]> {
   try {
     const q = query(
       collection(db, 'news'),
-      where('createdAt', '>', new Date(0)),
+      where('createdAt', '>=', Timestamp.fromMillis(0)),
       orderBy('createdAt', 'desc'),
       limit(clampInt(maxPosts, 1, 25))
     );
@@ -857,7 +865,7 @@ export function subscribeClubMessages(
 ): Unsubscribe {
   const q = query(
     collection(db, 'clubs', clubId, 'messages'),
-    where('createdAt', '>', new Date(0)),
+    where('createdAt', '>=', Timestamp.fromMillis(0)),
     orderBy('createdAt', 'asc'),
     limit(40)
   );
@@ -1069,6 +1077,22 @@ export async function sendFriendRequest(
     if (error instanceof Error && error.message.includes('Er bestaat al')) throw error;
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+}
+
+export async function sendFriendRequestByCode(
+  me: { displayName: string; iconId: AvatarIconId; titleId: string },
+  code: string
+): Promise<PublicProfile> {
+  const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length < 4) {
+    throw new Error('Vul een geldige vriendcode in (bijv. AB12CD).');
+  }
+  const target = await findProfileByFriendCode(clean);
+  if (!target) {
+    throw new Error(`Geen speler gevonden met code #${clean}. Laat je vriend eerst inloggen.`);
+  }
+  await sendFriendRequest(me, target);
+  return target;
 }
 
 export async function acceptFriendRequest(reqId: string): Promise<void> {

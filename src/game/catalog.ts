@@ -8,6 +8,7 @@ import {
   MapDef,
   MapId,
   OutfitDef,
+  OutfitId,
   PlayerProgress,
   ProfileIconDef,
   ProfileTitleDef,
@@ -1129,6 +1130,73 @@ export const OUTFITS: OutfitDef[] = [
     skinPointsPrice: 44,
     badge: 'Legendarisch',
   },
+  // Hero-specific skins (fit only specific heroes)
+  {
+    id: 'street_hoodie',
+    name: 'Straathoodie',
+    description: 'Sportieve oranje-grijze hoodie met capuchon',
+    price: 690,
+    badge: 'Exclusief',
+    allowedHeroes: ['meerkat', 'fennec', 'panda'],
+  },
+  {
+    id: 'jungle_crown',
+    name: 'Jungle-kroon',
+    description: 'Gouden bladkroon met diepgroene jachtstrepen',
+    price: 1150,
+    badge: 'Exclusief',
+    allowedHeroes: ['jaguar', 'crocodile', 'eclipse_panther'],
+  },
+  {
+    id: 'frost_viking',
+    name: 'IJs-viking',
+    description: 'IJzige bontmantel en gehoornde noorderhelm',
+    price: 1850,
+    badge: 'Exclusief',
+    allowedHeroes: ['polar_bear', 'night_wolf', 'crystal_lynx'],
+  },
+  {
+    id: 'sky_armor',
+    name: 'Hemelpantser',
+    description: 'Zilver-gouden vleugelharnas uit de wolken',
+    price: 2600,
+    badge: 'Exclusief',
+    allowedHeroes: ['eagle', 'sky_griffin'],
+  },
+  {
+    id: 'reef_pirate',
+    name: 'Rif-kapitein',
+    description: 'Koraalblauwe kapiteinsjas met zeedriehoekshoed',
+    price: 2350,
+    badge: 'Exclusief',
+    allowedHeroes: ['sea_turtle', 'crocodile'],
+  },
+  {
+    id: 'magma_scales',
+    name: 'Lavapantser',
+    description: 'Gloeiende vulkaanschubben met vuurrand',
+    price: 3100,
+    badge: 'Exclusief',
+    allowedHeroes: ['komodo', 'jaguar'],
+  },
+  {
+    id: 'bamboo_monk',
+    name: 'Bamboe-monnik',
+    description: 'Gouden tempelmantel met rustige smaragdaura',
+    price: 0,
+    skinPointsPrice: 16,
+    badge: 'Held-skin',
+    allowedHeroes: ['panda', 'meerkat'],
+  },
+  {
+    id: 'eclipse_cloak',
+    name: 'Eclips-mantel',
+    description: 'Paarse nachtmantel met fonkelende sterrenrand',
+    price: 0,
+    skinPointsPrice: 28,
+    badge: 'Held-skin',
+    allowedHeroes: ['eclipse_panther', 'night_wolf', 'crystal_lynx'],
+  },
 ];
 
 export const UPGRADE_PRICES = {
@@ -1186,6 +1254,28 @@ export function getShieldById(id: string): ShieldDef {
 
 export function getOutfitById(id: string): OutfitDef {
   return OUTFITS.find((o) => o.id === id) ?? OUTFITS[0];
+}
+
+export function isOutfitCompatible(outfitId: OutfitId, heroId: HeroId): boolean {
+  const def = OUTFITS.find((o) => o.id === outfitId);
+  if (!def || !def.allowedHeroes || def.allowedHeroes.length === 0) return true;
+  return def.allowedHeroes.includes(heroId);
+}
+
+export function getCompatibleOutfitForHero(outfitId: OutfitId, heroId: HeroId): OutfitId {
+  return isOutfitCompatible(outfitId, heroId) ? outfitId : 'default';
+}
+
+export function getOutfitHeroNames(outfit: OutfitDef): string[] {
+  if (!outfit.allowedHeroes || outfit.allowedHeroes.length === 0) return [];
+  return outfit.allowedHeroes.map((hid) => HEROES.find((h) => h.id === hid)?.name ?? hid);
+}
+
+export function pickRandomBotLoadout(): { heroId: HeroId; outfitId: OutfitId } {
+  const hero = HEROES[Math.floor(Math.random() * HEROES.length)];
+  const compatible = OUTFITS.filter((o) => isOutfitCompatible(o.id, hero.id));
+  const outfit = compatible[Math.floor(Math.random() * compatible.length)] ?? OUTFITS[0];
+  return { heroId: hero.id, outfitId: outfit.id };
 }
 
 export const HERO_UPGRADES: Record<HeroId, HeroUpgradeDef[]> = {

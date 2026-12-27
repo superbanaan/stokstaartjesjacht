@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  Bot,
   Check,
   Copy,
   Home,
@@ -23,6 +24,7 @@ import {
   PublicProfile,
   removeFriendRequest,
   sendFriendRequest,
+  sendFriendRequestByCode,
   ShowdownRoomDoc,
 } from '../firebase/social';
 import { ProfileIcon } from './ProfileIcon';
@@ -35,6 +37,7 @@ interface FriendsModalProps {
   showdownRooms: ShowdownRoomDoc[];
   onSignIn: () => Promise<void>;
   onChallengeFriend: (friendUid: string, friendName: string, mapId: MapId) => Promise<void>;
+  onPlayVsBot: (mapId: MapId) => void;
   onAcceptShowdown: (room: ShowdownRoomDoc) => Promise<void>;
   onDeclineShowdown: (roomId: string) => Promise<void>;
   onClose: () => void;
@@ -49,6 +52,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   showdownRooms,
   onSignIn,
   onChallengeFriend,
+  onPlayVsBot,
   onAcceptShowdown,
   onDeclineShowdown,
   onClose,
@@ -57,6 +61,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [requests, setRequests] = useState<FriendRequestDoc[]>([]);
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [search, setSearch] = useState('');
+  const [friendCodeInput, setFriendCodeInput] = useState('');
+  const [addingCode, setAddingCode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -133,6 +139,24 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verzoek versturen mislukt.');
+    }
+  };
+
+  const handleAddByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setError(null);
+    setNotice(null);
+    setAddingCode(true);
+    try {
+      const target = await sendFriendRequestByCode(me, friendCodeInput);
+      setFriendCodeInput('');
+      setNotice(`Verzoek gestuurd naar ${target.displayName} (#${target.friendCode})!`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kon vriendcode niet toevoegen.');
+    } finally {
+      setAddingCode(false);
     }
   };
 
@@ -241,6 +265,28 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 })}
             </div>
           )}
+          {/* Quick Showdown vs BOT */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-400/45 bg-gradient-to-r from-orange-950/55 to-[#2b1a10] px-4 py-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-500/25 border border-orange-400/50 text-orange-300">
+                <Bot size={20} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black text-white">Showdown 1v1 tegen BOT</div>
+                <div className="text-[11px] text-amber-200/75">
+                  Verrassende held &amp; skin — past zich aan jouw niveau aan!
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onPlayVsBot(selectedMapId)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#E8711A] to-[#9A3A0E] px-3.5 py-2 text-xs font-black text-white shadow hover:brightness-110 cursor-pointer shrink-0"
+            >
+              <Swords size={14} /> Speel tegen BOT
+            </button>
+          </div>
+
           {!user ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-4">
               <div className="text-xs font-bold text-amber-100">
@@ -255,19 +301,38 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between rounded-2xl border border-sky-400/25 bg-[#231810] px-4 py-3">
-              <div>
-                <div className="text-[11px] font-bold text-sky-300/90">Jouw vriendcode</div>
-                <div className="text-lg font-black tracking-widest text-white">{myCode}</div>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between rounded-2xl border border-sky-400/25 bg-[#231810] px-4 py-3">
+                <div>
+                  <div className="text-[11px] font-bold text-sky-300/90">Jouw vriendcode</div>
+                  <div className="text-lg font-black tracking-widest text-white">{myCode}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+                >
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  {copied ? 'Gekopieerd' : 'Kopieer code'}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
-              >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? 'Gekopieerd' : 'Kopieer code'}
-              </button>
+
+              <form onSubmit={handleAddByCode} className="flex gap-2">
+                <input
+                  type="text"
+                  value={friendCodeInput}
+                  onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
+                  placeholder="Vriendcode invullen (bijv. AB12CD)"
+                  className="flex-1 min-w-0 rounded-xl border border-sky-300/30 bg-[#140d08] px-3 py-2 text-xs font-bold tracking-wider text-white placeholder:font-normal placeholder:tracking-normal placeholder:text-amber-100/40 outline-none focus:border-sky-400"
+                />
+                <button
+                  type="submit"
+                  disabled={addingCode || friendCodeInput.trim().length < 4}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-black text-[#082032] hover:bg-sky-400 cursor-pointer disabled:opacity-45 shrink-0"
+                >
+                  <UserPlus size={13} /> {addingCode ? 'Zoeken...' : 'Voeg toe'}
+                </button>
+              </form>
             </div>
           )}
 

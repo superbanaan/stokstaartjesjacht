@@ -87,7 +87,15 @@ service cloud.firestore {
         'neon_glow',
         'emerald_spirit',
         'lava_king',
-        'star_king'
+        'star_king',
+        'street_hoodie',
+        'jungle_crown',
+        'frost_viking',
+        'sky_armor',
+        'reef_pirate',
+        'magma_scales',
+        'bamboo_monk',
+        'eclipse_cloak'
       ];
     }
 
@@ -191,6 +199,81 @@ service cloud.firestore {
           'updatedAt'
         ])
         && (incoming().score >= existing().score || incoming().highestLevel >= existing().highestLevel);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid;
+    }
+
+    // ==================== SURVIVAL LEADERBOARD ====================
+    function isValidSurvivalEntry(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'survivalSeconds',
+          'wave',
+          'kills',
+          'heroId',
+          'outfitId',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'survivalSeconds',
+          'wave',
+          'kills',
+          'heroId',
+          'outfitId',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 24
+        && data.displayName.matches('^[a-zA-Z0-9_\\- \\.]+$')
+        && data.survivalSeconds is int
+        && data.survivalSeconds >= 0
+        && data.survivalSeconds <= 86400
+        && data.wave is int
+        && data.wave >= 1
+        && data.wave <= 999
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 100000
+        && isValidHeroId(data.heroId)
+        && isValidOutfitId(data.outfitId)
+        && data.updatedAt is timestamp;
+    }
+
+    match /survivalLeaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if resource.data.survivalSeconds >= 0
+        && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidSurvivalEntry(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidSurvivalEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'survivalSeconds',
+          'wave',
+          'kills',
+          'heroId',
+          'outfitId',
+          'updatedAt'
+        ])
+        && (incoming().survivalSeconds >= existing().survivalSeconds || incoming().wave >= existing().wave);
 
       allow delete: if isVerifiedUser()
         && isValidId(entryId)
@@ -333,7 +416,7 @@ service cloud.firestore {
 
     match /news/{postId} {
       allow get: if isValidId(postId);
-      allow list: if resource.data.createdAt is timestamp
+      allow list: if resource.data.createdAt >= timestamp.date(1970, 1, 1)
         && request.query.limit <= 25;
 
       allow create: if isNewsAdmin()
@@ -692,7 +775,7 @@ service cloud.firestore {
 
       match /members/{uid} {
         allow get: if isValidId(clubId) && isValidId(uid);
-        allow list: if isValidId(clubId) && resource.data.uid is string && request.query.limit <= 50;
+        allow list: if isValidId(clubId) && resource.data.uid != '' && request.query.limit <= 50;
 
         allow create: if isVerifiedUser()
           && isValidId(clubId)
@@ -744,7 +827,7 @@ service cloud.firestore {
 
       match /messages/{msgId} {
         allow get: if isValidId(clubId) && isValidId(msgId) && isClubMember(clubId);
-        allow list: if isValidId(clubId) && isClubMember(clubId) && resource.data.createdAt is timestamp && request.query.limit <= 40;
+        allow list: if isValidId(clubId) && isClubMember(clubId) && resource.data.createdAt >= timestamp.date(1970, 1, 1) && request.query.limit <= 40;
 
         allow create: if isValidId(clubId)
           && isValidId(msgId)
@@ -796,7 +879,7 @@ service cloud.firestore {
 
       match /presence/{uid} {
         allow get: if isValidId(clubId) && isValidId(uid) && isClubMember(clubId);
-        allow list: if isValidId(clubId) && isClubMember(clubId) && resource.data.uid is string && request.query.limit <= 12;
+        allow list: if isValidId(clubId) && isClubMember(clubId) && resource.data.uid != '' && request.query.limit <= 12;
 
         allow create, update: if isValidId(clubId)
           && isValidId(uid)

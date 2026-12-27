@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Bot,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -60,6 +61,7 @@ interface TitleOverlayProps {
   onSelectGameMode: (mode: GameMode) => void;
   onCycleHero: () => void;
   onStart: () => void;
+  onPlayVsBot: () => void;
   onOpenHeroes: () => void;
   onOpenNews: () => void;
   onOpenClubs: () => void;
@@ -105,6 +107,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onSelectGameMode,
   onCycleHero,
   onStart,
+  onPlayVsBot,
   onOpenHeroes,
   onOpenNews,
   onOpenClubs,
@@ -157,7 +160,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     {
       id: 'survival',
       label: 'Overleving',
-      sub: 'Eindeloze golven',
+      sub: 'Zo lang mogelijk',
       icon: <Flame size={16} />,
       accent: 'text-rose-300',
     },
@@ -171,7 +174,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     {
       id: 'showdown',
       label: 'Showdown',
-      sub: '1v1 vrienden',
+      sub: 'Vriend of BOT 1v1',
       icon: <Swords size={16} />,
       accent: 'text-orange-300',
       badge: pendingShowdownCount > 0 ? pendingShowdownCount : undefined,
@@ -180,7 +183,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
   const handleModeClick = (mode: GameMode) => {
     onSelectGameMode(mode);
-    if (mode === 'showdown') onOpenFriends();
     if (mode === 'club_arena') onOpenClubs();
   };
 
@@ -190,7 +192,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       : selectedGameMode === 'club_arena'
         ? 'Open Club'
         : selectedGameMode === 'showdown'
-          ? 'Kies Vriend (1v1)'
+          ? 'Speel tegen BOT'
           : 'Spelen';
 
   const navItems: Array<{
@@ -418,12 +420,21 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               Checkpoint: Lvl {checkpointLevel} (gered dier)
             </div>
           )}
+          {selectedGameMode === 'showdown' && (
+            <button
+              type="button"
+              onClick={onOpenFriends}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/18 px-4 py-2 text-xs font-black text-sky-200 hover:bg-sky-500/28 transition cursor-pointer"
+            >
+              <UserPlus size={14} /> Daag vriend uit (1v1)
+            </button>
+          )}
           <button
             type="button"
-            onClick={onStart}
+            onClick={selectedGameMode === 'showdown' ? onPlayVsBot : onStart}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#E8711A] via-[#C44D12] to-[#7A320E] px-5 py-3.5 text-base font-black text-white shadow-xl shadow-[#3d1806]/70 hover:from-[#F2822E] hover:via-[#D45A1B] hover:to-[#8C3B12] active:scale-[0.98] transition cursor-pointer"
           >
-            <Play size={19} fill="currentColor" />
+            {selectedGameMode === 'showdown' ? <Bot size={19} /> : <Play size={19} fill="currentColor" />}
             <span>{playLabel}</span>
           </button>
         </div>

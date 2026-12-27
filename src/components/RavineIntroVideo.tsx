@@ -9,7 +9,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-const DURATION = 16; // seconds
+const DURATION = 21; // seconds
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -516,7 +516,7 @@ export const RavineIntroVideo: React.FC = () => {
           t,
         });
       } else if (t < 12.5) {
-        caption = '3/4 • Op het nippertje gegrepen en omhoog getrokken!';
+        caption = '3/5 • Op het nippertje gegrepen en omhoog getrokken!';
         const pullT = easeInOut((t - 9.4) / 2.6);
         const friendY = 390 - pullT * 80;
         const friendX = 513 - pullT * 42;
@@ -553,8 +553,8 @@ export const RavineIntroVideo: React.FC = () => {
           ctx.arc((heroX + friendX) * 0.5 + 14, 344 - pullT * 24, 6 + Math.sin(t * 25) * 2, 0, Math.PI * 2);
           ctx.fill();
         }
-      } else {
-        caption = '4/4 • Samen veilig! Welkom bij Dierenwacht';
+      } else if (t < 16) {
+        caption = '4/5 • Samen veilig! Welkom bij Dierenwacht';
         // Both cheering joyfully in the warm sunset!
         drawMeerkat(ctx, 378, 308, 1.24, {
           hoodie: true,
@@ -599,6 +599,55 @@ export const RavineIntroVideo: React.FC = () => {
         ctx.font = '800 16px system-ui, sans-serif';
         ctx.fillText('RED ELK DIER • SPEEL SAMEN', W / 2, 134);
         ctx.restore();
+      } else {
+        caption = '5/5 • Bedankt eerste spelers! Laat een review achter';
+        drawMeerkat(ctx, 366, 314, 1.22, {
+          hoodie: true,
+          facing: 1,
+          pose: 'cheer',
+          t,
+        });
+        drawMeerkat(ctx, 456, 316, 1.14, {
+          hoodie: false,
+          facing: -1,
+          pose: 'cheer',
+          t,
+        });
+
+        for (let i = 0; i < 16; i++) {
+          const sx = 180 + i * 38 + Math.sin(t * 2.2 + i) * 14;
+          const sy = 250 - ((t * 42 + i * 24) % 180);
+          ctx.fillStyle = i % 3 === 0 ? '#FDE047' : i % 3 === 1 ? '#FB923C' : '#86EFAC';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const fade = clamp01((t - 16.0) / 0.6);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = 'rgba(22, 12, 7, 0.84)';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 320, 44, 640, 174, 24);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FDE047';
+        ctx.font = '900 28px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Fijn dat jullie de eerste spelers zijn!', W / 2, 92);
+
+        ctx.fillStyle = '#FFF7ED';
+        ctx.font = '700 18px system-ui, sans-serif';
+        ctx.fillText('Laat zeker een review achter in de game', W / 2, 130);
+        ctx.fillText('en meld je aan bij de ranglijst!', W / 2, 158);
+
+        ctx.fillStyle = '#86EFAC';
+        ctx.font = '800 17px system-ui, sans-serif';
+        ctx.fillText('Tip: Download de app voor direct spelen!', W / 2, 196);
+        ctx.restore();
       }
 
       ctx.restore();
@@ -606,7 +655,7 @@ export const RavineIntroVideo: React.FC = () => {
       // Cinematic subtle letterbox caption bar inside frame
       ctx.fillStyle = 'rgba(14, 9, 5, 0.68)';
       ctx.beginPath();
-      ctx.roundRect(22, H - 52, 480, 34, 12);
+      ctx.roundRect(22, H - 52, 540, 34, 12);
       ctx.fill();
       ctx.fillStyle = '#FEF3C7';
       ctx.font = '800 15px system-ui, sans-serif';

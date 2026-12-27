@@ -126,6 +126,14 @@ const VALID_OUTFIT_IDS = new Set<string>([
   'emerald_spirit',
   'lava_king',
   'star_king',
+  'street_hoodie',
+  'jungle_crown',
+  'frost_viking',
+  'sky_armor',
+  'reef_pirate',
+  'magma_scales',
+  'bamboo_monk',
+  'eclipse_cloak',
 ]);
 
 export function sanitizeDisplayName(raw: string): string {
@@ -275,6 +283,155 @@ export async function deleteMyLeaderboardEntry(): Promise<void> {
   const path = `${LEADERBOARD_COLLECTION}/${user.uid}`;
   try {
     await deleteDoc(doc(db, LEADERBOARD_COLLECTION, user.uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ==================== SURVIVAL TIME LEADERBOARD ====================
+
+export interface SurvivalEntry {
+  uid: string;
+  displayName: string;
+  survivalSeconds: number;
+  wave: number;
+  kills: number;
+  heroId: HeroId;
+  outfitId: OutfitId;
+  updatedAt?: Date | null;
+}
+
+const SURVIVAL_COLLECTION = 'survivalLeaderboard';
+
+export function formatSurvivalTime(totalSeconds: number): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+export async function fetchSurvivalLeaderboard(maxEntries: number = 25): Promise<SurvivalEntry[]> {
+  const safeLimit = clampInt(maxEntries, 1, 50);
+  try {
+    const q = query(
+      collection(db, SURVIVAL_COLLECTION),
+      where('survivalSeconds', '>=', 0),
+      orderBy('survivalSeconds', 'desc'),
+      limit(safeLimit)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const ts = data.updatedAt instanceof Timestamp ? data.updatedAt.toDate() : null;
+      return {
+        uid: typeof data.uid === 'string' ? data.uid : d.id,
+        displayName: typeof data.displayName === 'string' ? data.displayName : 'Stokstaart',
+        survivalSeconds: typeof data.survivalSeconds === 'number' ? data.survivalSeconds : 0,
+        wave: typeof data.wave === 'number' ? data.wave : 1,
+        kills: typeof data.kills === 'number' ? data.kills : 0,
+        heroId: VALID_HERO_IDS.has(data.heroId) ? (data.heroId as HeroId) : 'meerkat',
+        outfitId: VALID_OUTFIT_IDS.has(data.outfitId) ? (data.outfitId as OutfitId) : 'default',
+        updatedAt: ts,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, SURVIVAL_COLLECTION);
+  }
+}
+
+export async function submitSurvivalEntry(input: {
+  displayName: string;
+  survivalSeconds: number;
+  wave: number;
+  kills: number;
+  heroId: HeroId;
+  outfitId: OutfitId;
+}): Promise<{ saved: boolean; entry: SurvivalEntry }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Je bent niet ingelogd.');
+  }
+  const uid = user.uid;
+  const path = `${SURVIVAL_COLLECTION}/${uid}`;
+  const docRef = doc(db, SURVIVAL_COLLECTION, uid);
+
+  const sanitized: SurvivalEntry = {
+    uid,
+    displayName: sanitizeDisplayName(input.displayName),
+    survivalSeconds: clampInt(input.survivalSeconds, 0, 86400),
+    wave: clampInt(input.wave, 1, 999),
+    kills: clampInt(input.kills, 0, 100000),
+    heroId: VALID_HERO_IDS.has(input.heroId) ? input.heroId : 'meerkat',
+    outfitId: VALID_OUTFIT_IDS.has(input.outfitId) ? input.outfitId : 'default',
+  };
+
+  let existingSnap;
+  try {
+    existingSnap = await getDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (!existingSnap.exists()) {
+    try {
+      await setDoc(docRef, {
+        ...sanitized,
+        updatedAt: serverTimestamp(),
+      });
+      return { saved: true, entry: sanitized };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  const prev = existingSnap.data();
+  const prevSec = typeof prev.survivalSeconds === 'number' ? prev.survivalSeconds : 0;
+  const prevWave = typeof prev.wave === 'number' ? prev.wave : 1;
+  const prevKills = typeof prev.kills === 'number' ? prev.kills : 0;
+
+  const bestSec = Math.max(prevSec, sanitized.survivalSeconds);
+  const bestWave = Math.max(prevWave, sanitized.wave);
+  const bestKills = Math.max(prevKills, sanitized.kills);
+
+  if (
+    bestSec === prevSec &&
+    bestWave === prevWave &&
+    bestKills === prevKills &&
+    sanitized.displayName === prev.displayName &&
+    sanitized.heroId === prev.heroId &&
+    sanitized.outfitId === prev.outfitId
+  ) {
+    return {
+      saved: false,
+      entry: { ...sanitized, survivalSeconds: bestSec, wave: bestWave, kills: bestKills },
+    };
+  }
+
+  try {
+    await updateDoc(docRef, {
+      displayName: sanitized.displayName,
+      survivalSeconds: bestSec,
+      wave: bestWave,
+      kills: bestKills,
+      heroId: sanitized.heroId,
+      outfitId: sanitized.outfitId,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      saved: true,
+      entry: { ...sanitized, survivalSeconds: bestSec, wave: bestWave, kills: bestKills },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMySurvivalEntry(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = `${SURVIVAL_COLLECTION}/${user.uid}`;
+  try {
+    await deleteDoc(doc(db, SURVIVAL_COLLECTION, user.uid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -1,6 +1,7 @@
 import { SoundEngine } from './audio';
 import {
   getAnimalForLevel,
+  getCompatibleOutfitForHero,
   getHeroById,
   getHeroForMap,
   getHeroUpgradeBonuses,
@@ -10,6 +11,7 @@ import {
   getSkinPointsReward,
   getUnlockedHeroes,
   getWeaponById,
+  pickRandomBotLoadout,
   ROUNDS_PER_ANIMAL,
 } from './catalog';
 import { drawHeroTopDown, drawRescueAnimal } from './drawAnimals';
@@ -111,6 +113,15 @@ export class MeerkatEngine {
   private showdownHitCooldown = 0;
   private showdownOppWasZero = false;
   private showdownRespawnTimer = 0;
+  private isBotShowdown = false;
+  private showdownBotSkill = 0.7;
+  private showdownBotAttackCd = 0;
+  private showdownBotStrafeTimer = 0;
+  private showdownBotStrafeDir = 1;
+  private showdownBotRespawnTimer = 0;
+  private showdownBotHitFlash = 0;
+  private survivalSeconds = 0;
+  private survivalScoreTick = 0;
 
   private score = 0;
   private level = 1;
@@ -545,9 +556,14 @@ export class MeerkatEngine {
     this.clubName = null;
     this.coopPlayers = [];
     this.gameMode = 'survival';
+    this.isBotShowdown = false;
+    this.survivalSeconds = 0;
+    this.survivalScoreTick = 0;
     this.showdownOpponent = null;
     this.showdownOpponentName = null;
     this.showdownWinner = null;
+    this.currentMap = getMapForLevel(startLevel);
+    this.level = startLevel;
     this.worldW = Math.max(1620, Math.round(this.width * 1.52));
     this.worldH = Math.max(1180, Math.round(this.height * 1.52));
     this.buildScenery();
@@ -566,7 +582,28 @@ export class MeerkatEngine {
     this.levelRewardSkinPoints = 0;
 
     this.meerkat = this.createMeerkat();
-    this.beginLevelWithCaptureCutscene(startLevel);
+    this.cage = {
+      ...this.cage,
+      x: this.worldW * 0.5,
+      y: -900,
+      unlocked: true,
+      cageDropped: false,
+    };
+    this.enemies = [];
+    this.hazards = [];
+    this.projectiles = [];
+    this.slashes = [];
+    this.pickups = [];
+    this.particles = [];
+    this.texts = [];
+    this.keys.clear();
+    this.mouseDown = false;
+    this.clearPlayerStatuses();
+    this.sound.setBiome(this.currentMap.id);
+    this.seedAmbientMotes();
+    this.state = 'PLAYING';
+    this.startRound(1);
+    this.callbacks.onStateChange(this.state, this.getHudSnapshot());
   }
 
   public startShowdownRun(mapId: MapId, opponentName: string, isHost: boolean): void {
@@ -578,6 +615,7 @@ export class MeerkatEngine {
     this.clubName = null;
     this.coopPlayers = [];
     this.gameMode = 'showdown';
+    this.isBotShowdown = false;
     this.showdownIsHost = isHost;
     this.showdownOpponentName = opponentName;
     this.showdownOpponent = null;
@@ -612,13 +650,94 @@ export class MeerkatEngine {
     this.cage = {
       ...this.cage,
       x: this.worldW * 0.5,
-      y: -500,
+      y: -900,
       unlocked: true,
       cageDropped: false,
     };
 
     this.waveBanner = `Showdown 1v1 · ${opponentName}`;
     this.waveBannerTimer = 2.8;
+    this.state = 'PLAYING';
+    this.callbacks.onStateChange(this.state, this.getHudSnapshot());
+  }
+
+  public startBotShowdownRun(mapId: MapId, playerSkillRating: number): void {
+    this.sound.unlock();
+    this.sound.playStart();
+
+    const map = getMapById(mapId);
+    const botLoadout = pickRandomBotLoadout();
+    const clampedSkill = clamp(playerSkillRating, 0.35, 1.45);
+
+    this.isClubArena = false;
+    this.clubName = null;
+    this.coopPlayers = [];
+    this.gameMode = 'showdown';
+    this.isBotShowdown = true;
+    this.showdownBotSkill = clampedSkill;
+    this.showdownBotAttackCd = 0.9;
+    this.showdownBotStrafeTimer = 1.2;
+    this.showdownBotStrafeDir = Math.random() < 0.5 ? 1 : -1;
+    this.showdownBotRespawnTimer = 0;
+    this.showdownBotHitFlash = 0;
+    this.showdownIsHost = true;
+    this.showdownOpponentName = 'BOT';
+    this.showdownMyKos = 0;
+    this.showdownOppKos = 0;
+    this.showdownWinner = null;
+    this.showdownHitCooldown = 0;
+    this.showdownOppWasZero = false;
+    this.showdownRespawnTimer = 0;
+    this.currentMap = map;
+    this.worldW = 1280;
+    this.worldH = 820;
+    this.level = map.startLevel;
+    this.round = 1;
+    this.enemies = [];
+    this.projectiles = [];
+    this.pickups = [];
+    this.hazards = [];
+    this.slashes = [];
+    this.particles = [];
+    this.texts = [];
+    this.sound.setBiome(map.id);
+    this.seedAmbientMotes();
+    this.buildScenery();
+
+    this.meerkat = this.createMeerkat();
+    this.meerkat.maxHp = 100;
+    this.meerkat.hp = 100;
+    this.meerkat.x = 260;
+    this.meerkat.y = this.worldH * 0.5;
+    this.meerkat.angle = 0;
+    this.meerkat.invulnTimer = 0.8;
+
+    const botMaxHp = Math.round(clamp(70 + clampedSkill * 40, 75, 130));
+    this.showdownOpponent = {
+      uid: 'showdown_bot',
+      displayName: 'BOT',
+      heroId: botLoadout.heroId,
+      outfitId: botLoadout.outfitId,
+      x: this.worldW - 260,
+      y: this.worldH * 0.5,
+      angle: Math.PI,
+      hp: botMaxHp,
+      maxHp: botMaxHp,
+      kos: 0,
+      attacking: false,
+      updatedAtMs: Date.now(),
+    };
+
+    this.cage = {
+      ...this.cage,
+      x: this.worldW * 0.5,
+      y: -900,
+      unlocked: true,
+      cageDropped: false,
+    };
+
+    this.waveBanner = 'Showdown 1v1 · Jij vs BOT';
+    this.waveBannerTimer = 2.6;
     this.state = 'PLAYING';
     this.callbacks.onStateChange(this.state, this.getHudSnapshot());
   }
@@ -815,8 +934,13 @@ export class MeerkatEngine {
     this.slashes = [];
     this.clearPlayerStatuses();
 
-    const isBossFight = this.cage.animal.isBossLevel && roundNum === ROUNDS_PER_ANIMAL;
-    if (isBossFight) {
+    const isBossFight =
+      this.gameMode !== 'survival' &&
+      this.cage.animal.isBossLevel &&
+      roundNum === ROUNDS_PER_ANIMAL;
+    if (this.gameMode === 'survival') {
+      this.waveBanner = `Overleving · Golf ${roundNum}`;
+    } else if (isBossFight) {
       this.waveBanner = `Eindbaas · ${this.currentMap.bossName}`;
     } else if (roundNum === 1 && (this.level - 1) % 10 === 0 && this.level > 1) {
       this.waveBanner = `Nieuwe map: ${this.currentMap.name}!`;
@@ -1009,6 +1133,7 @@ export class MeerkatEngine {
     this.clubName = null;
     this.coopPlayers = [];
     this.gameMode = 'story';
+    this.isBotShowdown = false;
     this.showdownOpponent = null;
     this.showdownOpponentName = null;
     this.showdownWinner = null;
@@ -1429,9 +1554,20 @@ export class MeerkatEngine {
       }
     }
 
+    if (this.gameMode === 'survival') {
+      this.survivalSeconds += dt;
+      this.survivalScoreTick += dt;
+      if (this.survivalScoreTick >= 1) {
+        this.survivalScoreTick -= 1;
+        this.addScore(10 + Math.floor(this.round * 2));
+      }
+    }
+
     if (this.gameMode === 'showdown') {
-      // Friend-only 1v1 Showdown duel update (no AI bots!)
+      // 1v1 Showdown duel update (either real friend OR explicitly labeled adaptive BOT)
       this.showdownHitCooldown = Math.max(0, this.showdownHitCooldown - dt);
+      this.showdownBotHitFlash = Math.max(0, this.showdownBotHitFlash - dt);
+
       if (this.showdownRespawnTimer > 0) {
         this.showdownRespawnTimer -= dt;
         if (this.showdownRespawnTimer <= 0 && !this.showdownWinner) {
@@ -1441,7 +1577,82 @@ export class MeerkatEngine {
           this.meerkat.invulnTimer = 1.0;
           this.emitHud();
         }
-      } else if (this.showdownOpponent && !this.showdownWinner) {
+      }
+
+      if (this.isBotShowdown && this.showdownOpponent && !this.showdownWinner) {
+        const bot = this.showdownOpponent;
+        if (this.showdownBotRespawnTimer > 0) {
+          this.showdownBotRespawnTimer -= dt;
+          bot.attacking = false;
+          if (this.showdownBotRespawnTimer <= 0) {
+            bot.hp = bot.maxHp;
+            bot.x = this.worldW - 240;
+            bot.y = randRange(180, this.worldH - 180);
+            this.emitHud();
+          }
+        } else {
+          // Adaptive rubber-band: softens slightly if player falls behind, ramps slightly if player dominates
+          const koDiff = this.showdownMyKos - this.showdownOppKos;
+          const adaptiveSkill = clamp(this.showdownBotSkill + koDiff * 0.12, 0.3, 1.55);
+          const dx = this.meerkat.x - bot.x;
+          const dy = this.meerkat.y - bot.y;
+          const d = Math.hypot(dx, dy) || 1;
+          bot.angle = Math.atan2(dy, dx);
+
+          this.showdownBotStrafeTimer -= dt;
+          if (this.showdownBotStrafeTimer <= 0) {
+            this.showdownBotStrafeTimer = randRange(0.7, 1.6);
+            this.showdownBotStrafeDir *= -1;
+          }
+
+          const moveSpeed = 120 + adaptiveSkill * 115;
+          const desiredRange = 64;
+          let mx = 0;
+          let my = 0;
+          if (d > desiredRange + 16) {
+            mx += dx / d;
+            my += dy / d;
+          } else if (d < desiredRange - 18) {
+            mx -= (dx / d) * 0.7;
+            my -= (dy / d) * 0.7;
+          }
+          // Subtle strafing for smarter bots
+          const strafeStrength = adaptiveSkill * 0.48;
+          mx += (-dy / d) * this.showdownBotStrafeDir * strafeStrength;
+          my += (dx / d) * this.showdownBotStrafeDir * strafeStrength;
+          const mLen = Math.hypot(mx, my) || 1;
+          bot.x = clamp(bot.x + (mx / mLen) * moveSpeed * dt, 48, this.worldW - 48);
+          bot.y = clamp(bot.y + (my / mLen) * moveSpeed * dt, 98, this.worldH - 48);
+
+          this.showdownBotAttackCd -= dt;
+          bot.attacking = this.showdownBotAttackCd > 0.12 && this.showdownBotAttackCd < 0.28;
+          if (d < 92 && this.showdownBotAttackCd <= 0) {
+            bot.attacking = true;
+            this.showdownBotAttackCd = clamp(1.35 - adaptiveSkill * 0.52, 0.48, 1.35) + randRange(0, 0.28);
+            const botDmg = Math.round(clamp(9 + adaptiveSkill * 9, 10, 24));
+            if (this.meerkat.invulnTimer <= 0 && this.showdownRespawnTimer <= 0) {
+              this.meerkat.hp = Math.max(0, this.meerkat.hp - botDmg);
+              this.meerkat.invulnTimer = 0.32;
+              this.shakeIntensity = Math.max(this.shakeIntensity, 7);
+              this.sound.playPlayerHurt();
+              this.spawnText(this.meerkat.x, this.meerkat.y - 32, `-${botDmg}`, '#F87171', 1.1);
+              if (this.meerkat.hp <= 0) {
+                this.showdownOppKos = Math.min(3, this.showdownOppKos + 1);
+                bot.kos = this.showdownOppKos;
+                this.spawnText(this.meerkat.x, this.meerkat.y - 44, 'Neer!', '#FCA5A5', 1.3);
+                if (this.showdownOppKos >= 3) {
+                  this.showdownWinner = 'BOT';
+                  this.waveBanner = 'BOT wint het duel!';
+                  this.waveBannerTimer = 5;
+                } else {
+                  this.showdownRespawnTimer = 1.1;
+                }
+              }
+              this.emitHud();
+            }
+          }
+        }
+      } else if (this.showdownRespawnTimer <= 0 && this.showdownOpponent && !this.showdownWinner) {
         const opp = this.showdownOpponent;
         if (opp.attacking && opp.hp > 0 && this.showdownHitCooldown <= 0 && this.meerkat.invulnTimer <= 0) {
           if (dist(this.meerkat.x, this.meerkat.y, opp.x, opp.y) < 88) {
@@ -1470,8 +1681,10 @@ export class MeerkatEngine {
       if (this.gameMode === 'survival' || this.round < ROUNDS_PER_ANIMAL) {
         if (this.roundPauseTimer <= 0) {
           this.roundPauseTimer = 1.65;
-          this.cage.wobble = 1.0;
-          this.cage.barsRemaining = Math.max(2, 5 - this.round);
+          if (this.gameMode !== 'survival') {
+            this.cage.wobble = 1.0;
+            this.cage.barsRemaining = Math.max(2, 5 - this.round);
+          }
           this.sound.playWaveClear();
           const bonusBananas = 12 + this.level * 2;
           this.progress.bananas += bonusBananas;
@@ -2473,6 +2686,45 @@ export class MeerkatEngine {
       }
     }
 
+    // Allow hitting BOT directly during Showdown 1v1
+    if (
+      this.gameMode === 'showdown' &&
+      this.isBotShowdown &&
+      this.showdownOpponent &&
+      this.showdownOpponent.hp > 0 &&
+      !this.showdownWinner &&
+      this.showdownBotRespawnTimer <= 0
+    ) {
+      const bot = this.showdownOpponent;
+      const dBot = dist(m.x, m.y, bot.x, bot.y);
+      if (dBot <= reach + 24) {
+        const ang = Math.atan2(bot.y - m.y, bot.x - m.x);
+        if (Math.abs(normalizeAngle(ang - m.aimAngle)) <= arcHalf || dBot < 46) {
+          const hitDmg = Math.max(12, Math.round(14 + damage * 5));
+          bot.hp = Math.max(0, bot.hp - hitDmg);
+          bot.x = clamp(bot.x + Math.cos(ang) * 28, 48, this.worldW - 48);
+          bot.y = clamp(bot.y + Math.sin(ang) * 28, 98, this.worldH - 48);
+          this.showdownBotHitFlash = 0.16;
+          this.sound.playBonk(this.combo);
+          this.spawnText(bot.x, bot.y - 34, `-${hitDmg}`, '#FDE047', 1.15);
+          hitAny = true;
+          if (bot.hp <= 0) {
+            this.showdownMyKos = Math.min(3, this.showdownMyKos + 1);
+            this.sound.playWaveClear();
+            this.spawnText(bot.x, bot.y - 46, 'KO! +1 punt', '#86EFAC', 1.35);
+            if (this.showdownMyKos >= 3) {
+              this.showdownWinner = this.progress.displayName || 'Jij';
+              this.waveBanner = 'Overwinning! Jij verslaat de BOT!';
+              this.waveBannerTimer = 5;
+            } else {
+              this.showdownBotRespawnTimer = 1.15;
+            }
+          }
+          this.emitHud();
+        }
+      }
+    }
+
     if (hitAny && isSweep) {
       this.shakeIntensity = Math.max(this.shakeIntensity, hero.id === 'polar_bear' ? 8 : 6);
     }
@@ -3210,7 +3462,7 @@ export class MeerkatEngine {
       difficulty: 'normal',
       equippedWeapon: this.progress.equippedWeapon,
       equippedShield: this.progress.equippedShield,
-      equippedOutfit: this.progress.equippedOutfit,
+      equippedOutfit: getCompatibleOutfitForHero(this.progress.equippedOutfit, hero.id),
       levelRewardBananas: this.levelRewardBananas,
       levelRewardSkinPoints: this.levelRewardSkinPoints,
       lastSavedAnimal: this.lastSavedAnimal,
@@ -3226,6 +3478,9 @@ export class MeerkatEngine {
       showdownOppHp: this.showdownOpponent?.hp ?? 100,
       showdownOppMaxHp: this.showdownOpponent?.maxHp ?? 100,
       showdownWinner: this.showdownWinner,
+      isBotShowdown: this.isBotShowdown,
+      showdownBotSkill: this.showdownBotSkill,
+      survivalSeconds: Math.floor(this.survivalSeconds),
     };
   }
 
@@ -3493,6 +3748,7 @@ export class MeerkatEngine {
   }
 
   private drawRescueCage(ctx: CanvasRenderingContext2D): void {
+    if (this.gameMode === 'survival' || this.gameMode === 'showdown') return;
     const c = this.cage;
     ctx.save();
     ctx.translate(c.x, c.y);
@@ -3962,7 +4218,7 @@ export class MeerkatEngine {
     drawHeroTopDown(
       ctx,
       hero.id,
-      this.progress.equippedOutfit,
+      getCompatibleOutfitForHero(this.progress.equippedOutfit, this.getActiveHero().id),
       weapon,
       shield,
       m.shieldCharges > 0,
@@ -4604,8 +4860,12 @@ export class MeerkatEngine {
       ctx.save();
       ctx.translate(opp.x, opp.y);
 
-      ctx.strokeStyle = opp.attacking ? '#FB923C' : 'rgba(248, 113, 113, 0.85)';
-      ctx.lineWidth = opp.attacking ? 4 : 2.5;
+      ctx.strokeStyle = this.showdownBotHitFlash > 0
+        ? '#FEF08A'
+        : opp.attacking
+        ? '#FB923C'
+        : 'rgba(248, 113, 113, 0.85)';
+      ctx.lineWidth = opp.attacking || this.showdownBotHitFlash > 0 ? 4 : 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, opp.attacking ? 34 : 24, 0, Math.PI * 2);
       ctx.stroke();
@@ -4630,13 +4890,24 @@ export class MeerkatEngine {
       ctx.fillStyle = 'rgba(15, 10, 8, 0.82)';
       ctx.fillRect(-26, -42, 52, 6);
       const hpRatio = Math.max(0, Math.min(1, opp.hp / Math.max(1, opp.maxHp)));
-      ctx.fillStyle = '#EF4444';
+      ctx.fillStyle = this.isBotShowdown ? '#F97316' : '#EF4444';
       ctx.fillRect(-25, -41, 50 * hpRatio, 4);
 
-      ctx.font = 'bold 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#FECACA';
-      ctx.fillText(opp.displayName, 0, -48);
+      if (this.isBotShowdown) {
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(-22, -62, 44, 17, 5);
+        ctx.fill();
+        ctx.font = '900 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText('BOT', 0, -49.5);
+      } else {
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FECACA';
+        ctx.fillText(opp.displayName, 0, -48);
+      }
       ctx.restore();
       return;
     }

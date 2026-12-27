@@ -555,28 +555,28 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       }
 
       const pal = HERO_PALETTES[hId] ?? HERO_PALETTES.meerkat;
-      const isHoodie = oId === 'grey_hoodie' || oId === 'cyber_hoodie';
+      const isHoodie = oId === 'grey_hoodie' || oId === 'cyber_hoodie' || oId === 'street_hoodie';
       const isCyberHoodie = oId === 'cyber_hoodie';
       const isGolden = oId === 'golden_fur';
-      const isShadow = oId === 'shadow_aura';
-      const isNeon = oId === 'neon_glow';
-      const isEmerald = oId === 'emerald_spirit';
-      const isCloudRobe = oId === 'cloud_robe';
+      const isShadow = oId === 'shadow_aura' || oId === 'eclipse_cloak';
+      const isNeon = oId === 'neon_glow' || oId === 'sky_armor';
+      const isEmerald = oId === 'emerald_spirit' || oId === 'jungle_crown' || oId === 'bamboo_monk';
+      const isCloudRobe = oId === 'cloud_robe' || oId === 'frost_viking' || oId === 'reef_pirate';
       const isStarKing = oId === 'star_king';
-      const isLava = oId === 'lava_king' || oId === 'volcano_armor';
+      const isLava = oId === 'lava_king' || oId === 'volcano_armor' || oId === 'magma_scales';
 
-      const furColor = isGolden ? 0xf2bf3b : isStarKing ? 0x1f254f : isShadow ? 0x241936 : isEmerald ? 0x289e6b : isLava ? 0x2b1d1c : pal.fur;
-      const bellyColor = isGolden ? 0xffe99a : isStarKing ? 0x7c8cf8 : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
-      const darkColor = isGolden ? 0xa37112 : isStarKing ? 0x0d1029 : isShadow ? 0x10081c : isEmerald ? 0x104d34 : pal.dark;
+      const furColor = isGolden ? 0xf2bf3b : isStarKing ? 0x1f254f : oId === 'street_hoodie' ? 0xd99b66 : oId === 'frost_viking' ? 0x8bb8d9 : oId === 'reef_pirate' ? 0x2c6e8a : oId === 'sky_armor' ? 0x9bb7d9 : oId === 'bamboo_monk' ? 0xc29c52 : oId === 'jungle_crown' ? 0x3b6e3c : isShadow ? 0x241936 : isEmerald ? 0x289e6b : isLava ? 0x2b1d1c : pal.fur;
+      const bellyColor = isGolden ? 0xffe99a : isStarKing ? 0x7c8cf8 : oId === 'street_hoodie' ? 0xf2c99e : oId === 'frost_viking' ? 0xdcebf7 : oId === 'reef_pirate' ? 0x7dc4cf : oId === 'sky_armor' ? 0xe0f2fe : oId === 'bamboo_monk' ? 0xefdc9e : oId === 'jungle_crown' ? 0xa3d977 : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
+      const darkColor = isGolden ? 0xa37112 : isStarKing ? 0x0d1029 : oId === 'frost_viking' ? 0x274059 : oId === 'reef_pirate' ? 0x143342 : oId === 'sky_armor' ? 0x355070 : oId === 'bamboo_monk' ? 0x5c441c : oId === 'jungle_crown' ? 0x1c3d1e : isShadow ? 0x10081c : isEmerald ? 0x104d34 : pal.dark;
 
       const furTex = createFurTexture(furColor, darkColor);
       furTex.anisotropy = maxAniso;
       const furMat = new THREE.MeshStandardMaterial({
         map: furTex,
-        roughness: isGolden || isStarKing ? 0.26 : 0.78,
-        metalness: isGolden || isStarKing ? 0.72 : 0.04,
-        emissive: isShadow ? 0x2f1557 : isNeon ? 0x052e38 : isEmerald ? 0x0b4a30 : isLava ? 0x3b0f05 : isStarKing ? 0x312e81 : 0x000000,
-        emissiveIntensity: isShadow || isNeon || isEmerald || isLava || isStarKing ? 0.58 : 0,
+        roughness: isGolden || isStarKing || oId === 'sky_armor' ? 0.26 : 0.78,
+        metalness: isGolden || isStarKing || oId === 'sky_armor' ? 0.72 : 0.04,
+        emissive: isShadow ? 0x2f1557 : oId === 'neon_glow' ? 0x052e38 : oId === 'sky_armor' ? 0x1d4ed8 : isEmerald ? 0x0b4a30 : isLava ? 0x3b0f05 : isStarKing ? 0x312e81 : 0x000000,
+        emissiveIntensity: isShadow || oId === 'neon_glow' || oId === 'sky_armor' || isEmerald || isLava || isStarKing ? 0.52 : 0,
       });
 
       const bellyMat = new THREE.MeshStandardMaterial({
@@ -955,13 +955,13 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       }
 
       // Headgear outfits
-      if (oId === 'royal' || oId === 'lava_king' || isStarKing) {
+      if (oId === 'royal' || oId === 'lava_king' || isStarKing || oId === 'jungle_crown') {
         const goldMat = new THREE.MeshStandardMaterial({
-          color: oId === 'lava_king' ? 0xff9b21 : isStarKing ? 0xfde047 : 0xf5be2a,
+          color: oId === 'lava_king' ? 0xff9b21 : isStarKing ? 0xfde047 : oId === 'jungle_crown' ? 0x4ade80 : 0xf5be2a,
           metalness: 0.88,
           roughness: 0.18,
-          emissive: oId === 'lava_king' ? 0xff4500 : isStarKing ? 0xf59e0b : 0x000000,
-          emissiveIntensity: oId === 'lava_king' || isStarKing ? 0.55 : 0,
+          emissive: oId === 'lava_king' ? 0xff4500 : isStarKing ? 0xf59e0b : oId === 'jungle_crown' ? 0x166534 : 0x000000,
+          emissiveIntensity: oId === 'lava_king' || isStarKing || oId === 'jungle_crown' ? 0.55 : 0,
         });
         const crownBand = makeMesh(new THREE.CylinderGeometry(0.22, 0.19, 0.12, 16), goldMat);
         crownBand.position.y = 0.31;
@@ -987,12 +987,24 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         const plate = makeMesh(new THREE.BoxGeometry(0.22, 0.075, 0.04), metalMat);
         plate.position.set(0, 0.21, 0.31);
         head.add(plate);
-      } else if (oId === 'pirate') {
-        const hatMat = new THREE.MeshStandardMaterial({ color: 0x1f1918, roughness: 0.72 });
+      } else if (oId === 'pirate' || oId === 'reef_pirate') {
+        const hatMat = new THREE.MeshStandardMaterial({ color: oId === 'reef_pirate' ? 0x0f3d56 : 0x1f1918, roughness: 0.72 });
         const brim = makeMesh(new THREE.CylinderGeometry(0.42, 0.32, 0.14, 3), hatMat);
         brim.position.set(0, 0.31, 0.02);
         brim.rotation.y = Math.PI / 2;
         head.add(brim);
+      } else if (oId === 'frost_viking') {
+        const helmMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.3 });
+        const dome = makeMesh(new THREE.SphereGeometry(0.26, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), helmMat);
+        dome.position.y = 0.22;
+        head.add(dome);
+        const hornMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+        for (const s of [-1, 1]) {
+          const horn = makeMesh(new THREE.ConeGeometry(0.055, 0.22, 8), hornMat);
+          horn.position.set(s * 0.28, 0.31, 0.02);
+          horn.rotation.z = s * -0.75;
+          head.add(horn);
+        }
       }
 
       // Balancing multi-segment tail
@@ -1096,16 +1108,29 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
+    let lastW = 0;
+    let lastH = 0;
+    let resizeRafId = 0;
     const resize = () => {
-      const w = Math.max(100, container.clientWidth);
-      const h = Math.max(100, container.clientHeight);
+      const w = Math.max(100, Math.round(container.clientWidth));
+      const h = Math.max(100, Math.round(container.clientHeight));
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
       camera.aspect = w / h;
       camera.position.z = w < 420 ? 5.65 : 5.0;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
     };
+    const scheduleResize = () => {
+      if (resizeRafId) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        resize();
+      });
+    };
     resize();
-    const ro = new ResizeObserver(resize);
+    const ro = new ResizeObserver(scheduleResize);
     ro.observe(container);
 
     let rafId = 0;
@@ -1292,6 +1317,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);

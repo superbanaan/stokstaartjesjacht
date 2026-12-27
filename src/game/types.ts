@@ -305,7 +305,16 @@ export type OutfitId =
   | 'neon_glow'
   | 'emerald_spirit'
   | 'lava_king'
-  | 'star_king';
+  | 'star_king'
+  // Hero-specific exclusive skins
+  | 'street_hoodie'
+  | 'jungle_crown'
+  | 'frost_viking'
+  | 'sky_armor'
+  | 'reef_pirate'
+  | 'magma_scales'
+  | 'bamboo_monk'
+  | 'eclipse_cloak';
 
 export type WeaponEffect = 'none' | 'poison' | 'stun' | 'burn' | 'lifesteal_spark';
 
@@ -341,6 +350,7 @@ export interface OutfitDef {
   price: number;
   skinPointsPrice?: number;
   badge?: string;
+  allowedHeroes?: HeroId[];
 }
 
 export type HeroUpgradeStat = 'damage' | 'speed' | 'special' | 'reach';
@@ -442,6 +452,7 @@ export interface PlayerProgress {
   profileTitle?: string;
   displayName?: string;
   lastCheckpointLevel?: number;
+  bestSurvivalSeconds?: number;
 }
 
 export type SfxStyle = 'classic' | 'punchy' | 'soft';
@@ -518,6 +529,9 @@ export interface HudSnapshot {
   showdownOppHp?: number;
   showdownOppMaxHp?: number;
   showdownWinner?: string | null;
+  isBotShowdown?: boolean;
+  showdownBotSkill?: number;
+  survivalSeconds?: number;
 }
 
 export interface Obstacle {

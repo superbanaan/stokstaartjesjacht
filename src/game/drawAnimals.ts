@@ -3566,32 +3566,40 @@ export function drawHeroTopDown(
   ctx.ellipse(-1, 5, isBig ? 25 : 21, isBig ? 15 : 12, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Soft radial energy aura for exclusive Skinpunten skins
+  // Soft radial energy aura for exclusive Skinpunten & Hero skins
   if (
     outfit === 'shadow_aura' ||
+    outfit === 'eclipse_cloak' ||
     outfit === 'neon_glow' ||
+    outfit === 'sky_armor' ||
     outfit === 'emerald_spirit' ||
+    outfit === 'jungle_crown' ||
+    outfit === 'bamboo_monk' ||
     outfit === 'lava_king' ||
+    outfit === 'magma_scales' ||
     outfit === 'golden_fur' ||
     outfit === 'star_king' ||
     outfit === 'cyber_hoodie' ||
+    outfit === 'street_hoodie' ||
+    outfit === 'frost_viking' ||
+    outfit === 'reef_pirate' ||
     outfit === 'cloud_robe'
   ) {
     const auraR = isBig ? 30 : 26;
     const auraG = ctx.createRadialGradient(0, 0, 8, 0, 0, auraR);
-    if (outfit === 'shadow_aura') {
+    if (outfit === 'shadow_aura' || outfit === 'eclipse_cloak') {
       auraG.addColorStop(0, 'rgba(155, 102, 255, 0.42)');
       auraG.addColorStop(0.6, 'rgba(84, 42, 160, 0.22)');
       auraG.addColorStop(1, 'rgba(40, 16, 80, 0)');
-    } else if (outfit === 'neon_glow' || outfit === 'cyber_hoodie') {
+    } else if (outfit === 'neon_glow' || outfit === 'cyber_hoodie' || outfit === 'sky_armor' || outfit === 'frost_viking' || outfit === 'reef_pirate') {
       auraG.addColorStop(0, 'rgba(110, 245, 255, 0.48)');
       auraG.addColorStop(0.6, 'rgba(36, 178, 224, 0.24)');
       auraG.addColorStop(1, 'rgba(12, 80, 110, 0)');
-    } else if (outfit === 'emerald_spirit') {
+    } else if (outfit === 'emerald_spirit' || outfit === 'jungle_crown' || outfit === 'bamboo_monk') {
       auraG.addColorStop(0, 'rgba(128, 255, 176, 0.42)');
       auraG.addColorStop(0.6, 'rgba(42, 170, 96, 0.22)');
       auraG.addColorStop(1, 'rgba(16, 80, 42, 0)');
-    } else if (outfit === 'lava_king') {
+    } else if (outfit === 'lava_king' || outfit === 'magma_scales' || outfit === 'street_hoodie') {
       auraG.addColorStop(0, 'rgba(255, 148, 48, 0.52)');
       auraG.addColorStop(0.6, 'rgba(220, 62, 18, 0.28)');
       auraG.addColorStop(1, 'rgba(80, 16, 6, 0)');
@@ -3614,37 +3622,54 @@ export function drawHeroTopDown(
     ctx.fill();
   }
 
-  // Optional cape behind body (fits all heroes)
+  // Optional cape behind body
   if (
     outfit === 'red_cape' ||
     outfit === 'royal' ||
     outfit === 'swamp_cloak' ||
     outfit === 'shadow_aura' ||
+    outfit === 'eclipse_cloak' ||
     outfit === 'emerald_spirit' ||
+    outfit === 'jungle_crown' ||
+    outfit === 'bamboo_monk' ||
+    outfit === 'frost_viking' ||
+    outfit === 'sky_armor' ||
     outfit === 'lava_king'
   ) {
     const flutter = Math.sin(tailWag * 1.4) * 3.2;
     const capeTop =
       outfit === 'royal'
         ? '#8D52BA'
-        : outfit === 'swamp_cloak'
+        : outfit === 'swamp_cloak' || outfit === 'jungle_crown'
         ? '#4B7847'
-        : outfit === 'shadow_aura'
+        : outfit === 'shadow_aura' || outfit === 'eclipse_cloak'
         ? '#472B6B'
         : outfit === 'emerald_spirit'
         ? '#2CA864'
+        : outfit === 'bamboo_monk'
+        ? '#D4A037'
+        : outfit === 'frost_viking'
+        ? '#3B82A6'
+        : outfit === 'sky_armor'
+        ? '#38BDF8'
         : outfit === 'lava_king'
         ? '#592014'
         : '#DE4A36';
     const capeBot =
       outfit === 'royal'
         ? '#492266'
-        : outfit === 'swamp_cloak'
+        : outfit === 'swamp_cloak' || outfit === 'jungle_crown'
         ? '#21381F'
-        : outfit === 'shadow_aura'
+        : outfit === 'shadow_aura' || outfit === 'eclipse_cloak'
         ? '#1A0E2B'
         : outfit === 'emerald_spirit'
         ? '#0E472A'
+        : outfit === 'bamboo_monk'
+        ? '#704E10'
+        : outfit === 'frost_viking'
+        ? '#13314A'
+        : outfit === 'sky_armor'
+        ? '#0C4A6E'
         : outfit === 'lava_king'
         ? '#1C0906'
         : '#8C1F14';
@@ -3652,7 +3677,7 @@ export function drawHeroTopDown(
     cg.addColorStop(0, capeTop);
     cg.addColorStop(1, capeBot);
     ctx.fillStyle = cg;
-    ctx.strokeStyle = outfit === 'royal' || outfit === 'lava_king' ? '#FFD54F' : 'rgba(20,10,6,0.45)';
+    ctx.strokeStyle = outfit === 'royal' || outfit === 'lava_king' || outfit === 'bamboo_monk' || outfit === 'jungle_crown' ? '#FFD54F' : 'rgba(20,10,6,0.45)';
     ctx.lineWidth = outfit === 'royal' || outfit === 'lava_king' ? 1.5 : 1.0;
     ctx.beginPath();
     ctx.moveTo(4, -10.5);
@@ -3812,19 +3837,23 @@ export function drawHeroTopDown(
 
   // Paws / Flippers
   const pawColor =
-    outfit === 'grey_hoodie'
+    outfit === 'grey_hoodie' || outfit === 'street_hoodie'
       ? '#F27D24'
-      : outfit === 'volcano_armor' || outfit === 'lava_king'
+      : outfit === 'volcano_armor' || outfit === 'lava_king' || outfit === 'magma_scales'
       ? '#F26424'
       : outfit === 'samurai'
       ? '#A82620'
-      : outfit === 'golden_fur'
+      : outfit === 'golden_fur' || outfit === 'bamboo_monk'
       ? '#FFE066'
-      : outfit === 'neon_glow'
+      : outfit === 'neon_glow' || outfit === 'sky_armor'
       ? '#40E8FF'
-      : outfit === 'emerald_spirit'
+      : outfit === 'frost_viking'
+      ? '#7DD3FC'
+      : outfit === 'reef_pirate'
+      ? '#22D3EE'
+      : outfit === 'emerald_spirit' || outfit === 'jungle_crown'
       ? '#6CE89D'
-      : outfit === 'shadow_aura'
+      : outfit === 'shadow_aura' || outfit === 'eclipse_cloak'
       ? '#6D4BA6'
       : heroId === 'polar_bear'
       ? '#E1EBF2'
@@ -4434,15 +4463,19 @@ export function drawHeroPortrait(
 
   // Medallion backdrop tinted subtly by skin/outfit
   ctx.fillStyle =
-    outfit === 'shadow_aura'
+    outfit === 'shadow_aura' || outfit === 'eclipse_cloak'
       ? '#241738'
-      : outfit === 'neon_glow' || outfit === 'cyber_hoodie'
+      : outfit === 'neon_glow' || outfit === 'cyber_hoodie' || outfit === 'sky_armor' || outfit === 'reef_pirate'
       ? '#102C36'
-      : outfit === 'lava_king'
+      : outfit === 'frost_viking'
+      ? '#1E3A5F'
+      : outfit === 'lava_king' || outfit === 'magma_scales'
       ? '#4A1D12'
-      : outfit === 'golden_fur'
+      : outfit === 'street_hoodie'
+      ? '#4A2F1C'
+      : outfit === 'golden_fur' || outfit === 'bamboo_monk'
       ? '#8F6B1A'
-      : outfit === 'emerald_spirit'
+      : outfit === 'emerald_spirit' || outfit === 'jungle_crown'
       ? '#1A5434'
       : outfit === 'star_king'
       ? '#1E1B4B'

@@ -1,23 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Home, LogIn, LogOut, RefreshCw, Trash2, Trophy, X } from 'lucide-react';
+import { Home, LogIn, LogOut, RefreshCw, Timer, Trash2, Trophy, X } from 'lucide-react';
 import { auth } from '../firebase/config';
 import {
   deleteMyLeaderboardEntry,
+  deleteMySurvivalEntry,
   fetchLeaderboard,
+  fetchSurvivalLeaderboard,
+  formatSurvivalTime,
   LeaderboardEntry,
   sanitizeDisplayName,
   signInForLeaderboard,
   signOutLeaderboard,
   submitLeaderboardEntry,
+  submitSurvivalEntry,
+  SurvivalEntry,
 } from '../firebase/leaderboard';
 import { HeroId, OutfitId } from '../game/types';
 import { HeroAvatar } from './HeroAvatar';
+
+export type LeaderboardTab = 'score' | 'survival';
 
 interface LeaderboardModalProps {
   bestScore: number;
   highestLevel: number;
   kills: number;
+  bestSurvivalSeconds?: number;
+  survivalWave?: number;
+  initialTab?: LeaderboardTab;
   heroId: HeroId;
   outfitId: OutfitId;
   onClose: () => void;
@@ -64,13 +74,18 @@ export function LeaderboardModal({
   bestScore,
   highestLevel,
   kills,
+  bestSurvivalSeconds = 0,
+  survivalWave = 1,
+  initialTab = 'score',
   heroId,
   outfitId,
   onClose,
   onGoLobby,
 }: LeaderboardModalProps) {
+  const [tab, setTab] = useState<LeaderboardTab>(initialTab);
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [survivalEntries, setSurvivalEntries] = useState<SurvivalEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
@@ -92,8 +107,12 @@ export function LeaderboardModal({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const list = await fetchLeaderboard(25);
-      setEntries(list);
+      const [scoreList, survList] = await Promise.all([
+        fetchLeaderboard(25),
+        fetchSurvivalLeaderboard(25),
+      ]);
+      setEntries(scoreList);
+      setSurvivalEntries(survList);
     } catch (err) {
       setErrorMsg(formatErrorMessage(err));
     } finally {
@@ -105,7 +124,8 @@ export function LeaderboardModal({
     loadEntries();
   }, [loadEntries]);
 
-  const myEntry = user ? entries.find((e) => e.uid === user.uid) ?? null : null;
+  const myScoreEntry = user ? entries.find((e) => e.uid === user.uid) ?? null : null;
+  const mySurvivalEntry = user ? survivalEntries.find((e) => e.uid === user.uid) ?? null : null;
 
   const handleSignIn = async () => {
     setAuthBusy(true);
@@ -115,7 +135,7 @@ export function LeaderboardModal({
       const signedIn = await signInForLeaderboard();
       setUser(signedIn);
       setNameInput(readSavedName(signedIn));
-      setNotice('Ingelogd! Plaats nu jouw score in de ranglijst.');
+      setNotice('Ingelogd! Plaats nu jouw record in de ranglijst.');
     } catch (err) {
       setErrorMsg(formatErrorMessage(err));
     } finally {
@@ -148,19 +168,35 @@ export function LeaderboardModal({
     setErrorMsg(null);
     setNotice(null);
     try {
-      const res = await submitLeaderboardEntry({
-        displayName: cleanName,
-        score: bestScore,
-        highestLevel,
-        kills,
-        heroId,
-        outfitId,
-      });
-      setNotice(
-        res.saved
-          ? 'Score opgeslagen in de ranglijst!'
-          : 'Je beste score stond al up-to-date in de ranglijst.'
-      );
+      if (tab === 'survival') {
+        const res = await submitSurvivalEntry({
+          displayName: cleanName,
+          survivalSeconds: bestSurvivalSeconds,
+          wave: Math.max(1, survivalWave),
+          kills,
+          heroId,
+          outfitId,
+        });
+        setNotice(
+          res.saved
+            ? 'Overlevingstijd opgeslagen!'
+            : 'Je beste overlevingstijd stond al up-to-date.'
+        );
+      } else {
+        const res = await submitLeaderboardEntry({
+          displayName: cleanName,
+          score: bestScore,
+          highestLevel,
+          kills,
+          heroId,
+          outfitId,
+        });
+        setNotice(
+          res.saved
+            ? 'Score opgeslagen in de ranglijst!'
+            : 'Je beste score stond al up-to-date in de ranglijst.'
+        );
+      }
       await loadEntries();
     } catch (err) {
       setErrorMsg(formatErrorMessage(err));
@@ -175,8 +211,13 @@ export function LeaderboardModal({
     setErrorMsg(null);
     setNotice(null);
     try {
-      await deleteMyLeaderboardEntry();
-      setNotice('Jouw score is verwijderd uit de ranglijst.');
+      if (tab === 'survival') {
+        await deleteMySurvivalEntry();
+        setNotice('Jouw overlevingstijd is verwijderd.');
+      } else {
+        await deleteMyLeaderboardEntry();
+        setNotice('Jouw score is verwijderd uit de ranglijst.');
+      }
       await loadEntries();
     } catch (err) {
       setErrorMsg(formatErrorMessage(err));
@@ -184,6 +225,8 @@ export function LeaderboardModal({
       setSubmitting(false);
     }
   };
+
+  const myActiveEntry = tab === 'survival' ? mySurvivalEntry : myScoreEntry;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#180E07]/76 backdrop-blur-[4px] p-3 sm:p-5">
@@ -197,10 +240,21 @@ export function LeaderboardModal({
                 Ranglijst
               </h2>
               <p className="text-[11px] text-[#FFF8EB]/65 truncate">
-                Top 25 · Jouw beste score:{' '}
-                <strong className="font-mono-num text-[#FFE14D]">
-                  {bestScore.toLocaleString('nl-NL')}
-                </strong>
+                {tab === 'survival' ? (
+                  <>
+                    Langst overleefd · Jouw record:{' '}
+                    <strong className="font-mono-num text-[#84E3B0]">
+                      {formatSurvivalTime(bestSurvivalSeconds)}
+                    </strong>
+                  </>
+                ) : (
+                  <>
+                    Top 25 · Jouw beste score:{' '}
+                    <strong className="font-mono-num text-[#FFE14D]">
+                      {bestScore.toLocaleString('nl-NL')}
+                    </strong>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -235,6 +289,40 @@ export function LeaderboardModal({
           </div>
         </div>
 
+        {/* Mode Tabs */}
+        <div className="px-4 sm:px-5 pt-3 pb-1 bg-[#2b190d] flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setTab('score');
+              setNotice(null);
+            }}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
+              tab === 'score'
+                ? 'bg-[#FFE14D] text-[#2B190C]'
+                : 'bg-[#FFF8EB]/10 text-[#FFF8EB]/75 hover:text-[#FFF8EB]'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>Verhaal (Punten)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('survival');
+              setNotice(null);
+            }}
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
+              tab === 'survival'
+                ? 'bg-[#84E3B0] text-[#0D2B1B]'
+                : 'bg-[#FFF8EB]/10 text-[#FFF8EB]/75 hover:text-[#FFF8EB]'
+            }`}
+          >
+            <Timer className="w-3.5 h-3.5" />
+            <span>Overleving (Tijd)</span>
+          </button>
+        </div>
+
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto touch-pan-y p-4 sm:p-5 space-y-4">
           {/* Account & Submit panel */}
@@ -243,7 +331,9 @@ export function LeaderboardModal({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-left">
                   <div className="text-xs font-semibold text-[#FFF8EB]">
-                    Plaats jouw score online
+                    {tab === 'survival'
+                      ? 'Plaats jouw overlevingstijd online'
+                      : 'Plaats jouw score online'}
                   </div>
                   <div className="text-[11px] text-[#FFF8EB]/68 mt-0.5">
                     Log in met Google om jouw naam en record op te slaan.
@@ -263,7 +353,9 @@ export function LeaderboardModal({
               <form onSubmit={handleSubmit} className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-[#84E3B0]">
-                    Ingelogd · Level {highestLevel} · {kills} KO
+                    {tab === 'survival'
+                      ? `Ingelogd · Beste tijd ${formatSurvivalTime(bestSurvivalSeconds)} · Golf ${Math.max(1, survivalWave)}`
+                      : `Ingelogd · Level ${highestLevel} · ${kills} KO`}
                   </span>
                   <button
                     type="button"
@@ -292,13 +384,17 @@ export function LeaderboardModal({
                   >
                     {submitting
                       ? 'Opslaan...'
-                      : myEntry
+                      : tab === 'survival'
+                      ? mySurvivalEntry
+                        ? 'Tijd bijwerken'
+                        : 'Tijd plaatsen'
+                      : myScoreEntry
                       ? 'Score bijwerken'
                       : 'Score plaatsen'}
                   </button>
                 </div>
 
-                {myEntry && (
+                {myActiveEntry && (
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -307,7 +403,7 @@ export function LeaderboardModal({
                       className="inline-flex items-center gap-1 text-[11px] text-[#E88572] hover:text-[#FFB0A1] cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
-                      Verwijder mijn score
+                      {tab === 'survival' ? 'Verwijder mijn tijd' : 'Verwijder mijn score'}
                     </button>
                   </div>
                 )}
@@ -326,7 +422,70 @@ export function LeaderboardModal({
 
           {/* Ranking List */}
           <div className="space-y-1.5">
-            {loading && entries.length === 0 ? (
+            {tab === 'survival' ? (
+              loading && survivalEntries.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#FFF8EB]/60">
+                  Overleving-ranglijst laden...
+                </div>
+              ) : survivalEntries.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#FFF8EB]/65">
+                  Nog geen tijden geplaatst. Speel Overleving en wees de eerste!
+                </div>
+              ) : (
+                survivalEntries.map((entry, idx) => {
+                  const rank = idx + 1;
+                  const isMe = user?.uid === entry.uid;
+                  const rankStyle =
+                    rank === 1
+                      ? 'bg-[#FFE14D] text-[#2B190C]'
+                      : rank === 2
+                      ? 'bg-[#DCE6EE] text-[#1E2A32]'
+                      : rank === 3
+                      ? 'bg-[#E59C68] text-[#2B1608]'
+                      : 'bg-[#FFF8EB]/10 text-[#FFF8EB]/78';
+
+                  return (
+                    <div
+                      key={entry.uid}
+                      className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border ${
+                        isMe
+                          ? 'bg-[#1D3829] border-[#84E3B0]/65'
+                          : 'bg-[#26160C]/85 border-[#FFF8EB]/10'
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-md font-mono-num text-[11px] font-bold flex items-center justify-center shrink-0 ${rankStyle}`}
+                      >
+                        {rank}
+                      </span>
+
+                      <HeroAvatar heroId={entry.heroId} outfit={entry.outfitId} size={32} />
+
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="text-xs font-bold text-[#FFF8EB] truncate">
+                          {entry.displayName}
+                          {isMe && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-[#84E3B0]">
+                              (jij)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-[#FFF8EB]/60 font-mono-num">
+                          Golf {entry.wave} · {entry.kills} KO
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="font-mono-num text-sm font-bold text-[#84E3B0]">
+                          {formatSurvivalTime(entry.survivalSeconds)}
+                        </div>
+                        <div className="text-[9px] text-[#FFF8EB]/50">overleefd</div>
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : loading && entries.length === 0 ? (
               <div className="py-10 text-center text-xs text-[#FFF8EB]/60">
                 Ranglijst laden...
               </div>

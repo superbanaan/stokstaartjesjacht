@@ -6,7 +6,7 @@ import { FriendsModal } from './components/FriendsModal';
 import { GameHud } from './components/GameHud';
 import { GameOverOverlay } from './components/GameOverOverlay';
 import { HeroUpgradesPanel } from './components/HeroUpgradesPanel';
-import { LeaderboardModal } from './components/LeaderboardModal';
+import { LeaderboardModal, LeaderboardTab } from './components/LeaderboardModal';
 import { LevelClearOverlay } from './components/LevelClearOverlay';
 import { NewsModal } from './components/NewsModal';
 import { PauseOverlay } from './components/PauseOverlay';
@@ -37,6 +37,7 @@ import { DEFAULT_AUDIO_SETTINGS, SoundEngine } from './game/audio';
 import {
   createDefaultProgress,
   getAnimalForLevel,
+  getCompatibleOutfitForHero,
   getHeroById,
   getHeroUpgradeLevel,
   getMapById,
@@ -99,6 +100,10 @@ function readInitialProgress(): PlayerProgress {
         typeof parsed.lastCheckpointLevel === 'number'
           ? Math.max(1, Math.floor(parsed.lastCheckpointLevel))
           : 1,
+      bestSurvivalSeconds:
+        typeof parsed.bestSurvivalSeconds === 'number'
+          ? Math.max(0, Math.floor(parsed.bestSurvivalSeconds))
+          : 0,
       equippedHero: parsed.equippedHero ?? base.equippedHero,
       ownedWeapons: Array.isArray(parsed.ownedWeapons) ? parsed.ownedWeapons : base.ownedWeapons,
       ownedShields: Array.isArray(parsed.ownedShields) ? parsed.ownedShields : base.ownedShields,
@@ -222,6 +227,7 @@ export default function App() {
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [audioOpen, setAudioOpen] = useState<boolean>(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState<boolean>(false);
+  const [leaderboardTab, setLeaderboardTab] = useState<LeaderboardTab>('score');
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
   const [heroesOpen, setHeroesOpen] = useState<boolean>(false);
   const [newsOpen, setNewsOpen] = useState<boolean>(false);
@@ -522,6 +528,19 @@ export default function App() {
         },
         onGameOver: (snapshot) => {
           syncFromHud(snapshot);
+          if (snapshot.gameMode === 'survival') {
+            const secs = Math.floor(snapshot.survivalSeconds ?? 0);
+            const curr = progressRef.current;
+            if (secs > (curr.bestSurvivalSeconds ?? 0)) {
+              const updated: PlayerProgress = {
+                ...curr,
+                bestSurvivalSeconds: secs,
+              };
+              progressRef.current = updated;
+              setProgress(updated);
+              saveProgress(updated);
+            }
+          }
           if (snapshot.isClubArena && activeClubRef.current) {
             const delta = snapshot.score - lastClubScoreSubmittedRef.current;
             if (delta > 0) {
@@ -583,6 +602,34 @@ export default function App() {
     commitProgress({ ...curr, equippedHero: nextHero }, { heroSwapped: true });
   }, [commitProgress]);
 
+  const computePlayerSkillRating = useCallback(() => {
+    const p = progressRef.current;
+    const weaponIdx = Math.max(0, WEAPONS.findIndex((w) => w.id === p.equippedWeapon));
+    const shieldIdx = Math.max(0, SHIELDS.findIndex((s) => s.id === p.equippedShield));
+    const upgradeSum = Object.values(p.heroUpgrades ?? {}).reduce(
+      (sum, m) => sum + Object.values(m ?? {}).reduce((a, b) => a + b, 0),
+      0
+    );
+    const levelFactor = Math.min(0.65, (Math.max(1, p.highestLevel) - 1) * 0.025);
+    const scoreFactor = Math.min(0.35, Math.max(0, p.highScore) / 25000);
+    const gearFactor = Math.min(0.35, weaponIdx * 0.03 + shieldIdx * 0.025 + upgradeSum * 0.018);
+    return Math.max(0.35, Math.min(1.45, 0.35 + levelFactor + scoreFactor + gearFactor));
+  }, []);
+
+  const handlePlayVsBot = useCallback(
+    (mapId?: MapId) => {
+      soundRef.current?.unlock();
+      setShopOpen(false);
+      setFriendsOpen(false);
+      setActiveShowdownRoomId(null);
+      activeShowdownRoomRef.current = null;
+      setSelectedGameMode('showdown');
+      const targetMapId = mapId ?? getMapForLevel(selectedStartLevel).id;
+      engineRef.current?.startBotShowdownRun(targetMapId, computePlayerSkillRating());
+    },
+    [computePlayerSkillRating, selectedStartLevel]
+  );
+
   const handleStart = useCallback(() => {
     soundRef.current?.unlock();
     setShopOpen(false);
@@ -592,7 +639,7 @@ export default function App() {
       return;
     }
     if (selectedGameMode === 'showdown') {
-      setFriendsOpen(true);
+      handlePlayVsBot(getMapForLevel(selectedStartLevel).id);
       return;
     }
     if (selectedGameMode === 'survival') {
@@ -600,13 +647,17 @@ export default function App() {
       return;
     }
     engineRef.current?.startNewRun(selectedStartLevel);
-  }, [selectedGameMode, selectedStartLevel]);
+  }, [handlePlayVsBot, selectedGameMode, selectedStartLevel]);
 
   const handleRestart = useCallback(() => {
     soundRef.current?.unlock();
     setShopOpen(false);
     if (hud.gameMode === 'survival') {
       engineRef.current?.startSurvivalRun(selectedStartLevel);
+      return;
+    }
+    if (hud.gameMode === 'showdown' && hud.isBotShowdown) {
+      handlePlayVsBot(getMapForLevel(selectedStartLevel).id);
       return;
     }
     if (hud.gameMode === 'showdown' && activeShowdownRoomRef.current && authUser) {
@@ -618,7 +669,7 @@ export default function App() {
     }
     const checkpointLvl = Math.max(1, progressRef.current.lastCheckpointLevel ?? 1);
     engineRef.current?.startNewRun(checkpointLvl);
-  }, [authUser, hud.gameMode, selectedStartLevel]);
+  }, [authUser, handlePlayVsBot, hud.gameMode, hud.isBotShowdown, selectedStartLevel]);
 
   const handleNextLevel = useCallback(() => {
     soundRef.current?.unlock();
@@ -1238,7 +1289,7 @@ export default function App() {
             selectedStartLevel={selectedStartLevel}
             selectedGameMode={selectedGameMode}
             equippedHero={progress.equippedHero}
-            equippedOutfit={progress.equippedOutfit}
+            equippedOutfit={getCompatibleOutfitForHero(progress.equippedOutfit, progress.equippedHero)}
             activeClub={activeClub}
             pendingShowdownCount={
               showdownRooms.filter((r) => r.status === 'invited' && authUser && r.guestUid === authUser.uid)
@@ -1253,6 +1304,7 @@ export default function App() {
             onSelectGameMode={setSelectedGameMode}
             onCycleHero={handleCycleHero}
             onStart={handleStart}
+            onPlayVsBot={() => handlePlayVsBot(getMapForLevel(selectedStartLevel).id)}
             onOpenHeroes={() => {
               setHeroPanelSelected(progress.equippedHero);
               setHeroesOpen(true);
@@ -1262,7 +1314,10 @@ export default function App() {
             onOpenFriends={() => setFriendsOpen(true)}
             onOpenProfile={() => setProfileOpen(true)}
             onOpenShop={handleOpenShop}
-            onOpenLeaderboard={() => setLeaderboardOpen(true)}
+            onOpenLeaderboard={() => {
+              setLeaderboardTab('score');
+              setLeaderboardOpen(true);
+            }}
             onOpenReview={() => setReviewOpen(true)}
             onInstallApp={() => {
               void handleInstallApp();
@@ -1304,9 +1359,13 @@ export default function App() {
         <GameOverOverlay
           hud={hud}
           checkpointLevel={Math.max(1, progress.lastCheckpointLevel ?? 1)}
+          bestSurvivalSeconds={Math.max(progress.bestSurvivalSeconds ?? 0, Math.floor(hud.survivalSeconds ?? 0))}
           onRestart={handleRestart}
           onOpenShop={handleOpenShop}
-          onOpenLeaderboard={() => setLeaderboardOpen(true)}
+          onOpenLeaderboard={(tab) => {
+            setLeaderboardTab(tab ?? (hud.gameMode === 'survival' ? 'survival' : 'score'));
+            setLeaderboardOpen(true);
+          }}
           onTitle={handleReturnTitle}
         />
       )}
@@ -1355,8 +1414,11 @@ export default function App() {
           bestScore={Math.max(progress.highScore, hud.score)}
           highestLevel={progress.highestLevel}
           kills={hud.kills}
+          bestSurvivalSeconds={Math.max(progress.bestSurvivalSeconds ?? 0, Math.floor(hud.survivalSeconds ?? 0))}
+          survivalWave={Math.max(1, hud.round)}
+          initialTab={leaderboardTab}
           heroId={hud.heroId}
-          outfitId={progress.equippedOutfit}
+          outfitId={getCompatibleOutfitForHero(progress.equippedOutfit, hud.heroId)}
           onClose={() => setLeaderboardOpen(false)}
           onGoLobby={handleReturnTitle}
         />
@@ -1414,6 +1476,7 @@ export default function App() {
         showdownRooms={showdownRooms}
         onSignIn={handleSignIn}
         onChallengeFriend={handleChallengeFriend}
+        onPlayVsBot={handlePlayVsBot}
         onAcceptShowdown={handleAcceptShowdown}
         onDeclineShowdown={handleDeclineShowdown}
         onClose={() => setFriendsOpen(false)}

@@ -11,7 +11,7 @@
         "highestLevel": { "type": "integer" },
         "kills": { "type": "integer" },
         "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
-        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king"] },
+        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "score", "highestLevel", "kills", "heroId", "outfitId", "updatedAt"]
@@ -27,7 +27,7 @@
         "iconId": { "type": "string", "enum": ["hoodie_meerkat","meerkat","crown","shield","flame","crystal","paw","sword","moon","banana","bolt","compass","star","phoenix","dragon","trident","trophy","diamond"] },
         "titleId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-z_]+$" },
         "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
-        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king"] },
+        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "highestLevel": { "type": "integer" },
         "highScore": { "type": "integer" },
         "clubId": { "type": "string", "maxLength": 64 },
@@ -113,7 +113,7 @@
         "iconId": { "type": "string", "enum": ["hoodie_meerkat","meerkat","crown","shield","flame","crystal","paw","sword","moon","banana","bolt","compass","star","phoenix","dragon","trident","trophy","diamond"] },
         "titleId": { "type": "string", "maxLength": 32 },
         "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
-        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king"] },
+        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "role": { "type": "string", "enum": ["owner", "member"] },
         "ready": { "type": "boolean" },
         "joinedAt": { "type": "string", "format": "date-time" }
@@ -140,7 +140,7 @@
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
         "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
-        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king"] },
+        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "x": { "type": "number" },
         "y": { "type": "number" },
         "angle": { "type": "number" },
@@ -167,10 +167,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["fromUid", "toUid", "fromName", "fromIcon", "fromTitle", "toName", "toIcon", "toTitle", "status", "createdAt", "updatedAt"]
+    },
+    "SurvivalLeaderboardEntry": {
+      "title": "Survival Leaderboard Entry",
+      "description": "Public player longest survival time entry for Overleving mode. Zero PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "survivalSeconds": { "type": "integer", "minimum": 0, "maximum": 86400 },
+        "wave": { "type": "integer", "minimum": 1, "maximum": 999 },
+        "kills": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "heroId": { "type": "string" },
+        "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "survivalSeconds", "wave", "kills", "heroId", "outfitId", "updatedAt"]
     }
   },
   "firestore": {
     "/leaderboard/{entryId}": { "schema": { "$ref": "#/entities/LeaderboardEntry" }, "description": "Online leaderboard entries keyed by UID." },
+    "/survivalLeaderboard/{entryId}": { "schema": { "$ref": "#/entities/SurvivalLeaderboardEntry" }, "description": "Online survival time leaderboard entries keyed by UID." },
     "/publicProfiles/{uid}": { "schema": { "$ref": "#/entities/PublicProfile" }, "description": "Public player profile directory (zero PII)." },
     "/news/{postId}": { "schema": { "$ref": "#/entities/NewsPost" }, "description": "Admin-managed news feed readable by everyone." },
     "/reviews/{uid}": { "schema": { "$ref": "#/entities/Review" }, "description": "Player 1-5 star reviews keyed by UID." },

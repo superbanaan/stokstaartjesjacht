@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import { Home, Lock, Sparkles, X } from 'lucide-react';
-import { getMapById, getUnlockedHeroes, HEROES, OUTFITS, SHIELDS, UPGRADE_PRICES, WEAPONS } from '../game/catalog';
+import {
+  getMapById,
+  getOutfitHeroNames,
+  getUnlockedHeroes,
+  HEROES,
+  isOutfitCompatible,
+  OUTFITS,
+  SHIELDS,
+  UPGRADE_PRICES,
+  WEAPONS,
+} from '../game/catalog';
 import { HeroId, OutfitId, PlayerProgress, ShieldId, WeaponId } from '../game/types';
 import { BananaIcon } from './BananaIcon';
 import { HeroAvatar } from './HeroAvatar';
@@ -666,12 +676,20 @@ export function ShopModal({
           {tab === 'outfits' && (
             <div className="space-y-4">
               <div className="text-xs text-[#FFF8EB]/70">
-                Elke outfit past op maat op alle helden — voorbeeld op jouw actieve dier!
+                Universele outfits passen op elk dier. Exclusieve skins passen alleen op bepaalde helden!
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {OUTFITS.map((o) => {
                   const owned = progress.ownedOutfits.includes(o.id);
-                  const equipped = progress.equippedOutfit === o.id;
+                  const compatible = isOutfitCompatible(o.id, activeHeroId);
+                  const allowedNames = getOutfitHeroNames(o);
+                  const previewHeroId: HeroId = compatible
+                    ? activeHeroId
+                    : o.allowedHeroes?.[0] ?? activeHeroId;
+                  const firstUnlockedAllowed = o.allowedHeroes?.find((hId) =>
+                    unlockedHeroes.includes(hId)
+                  );
+                  const equipped = progress.equippedOutfit === o.id && compatible;
                   const usesSkinPts = typeof o.skinPointsPrice === 'number' && o.skinPointsPrice > 0;
                   const canAfford = usesSkinPts
                     ? (progress.skinPoints ?? 0) >= o.skinPointsPrice!
@@ -682,6 +700,8 @@ export function ShopModal({
                       className={`flex flex-col justify-between p-4 rounded-lg border ${
                         equipped
                           ? 'bg-[#4C2F1C] border-[#F27D24]/80'
+                          : !compatible
+                          ? 'bg-[#26160D]/80 border-[#FFF8EB]/10 opacity-85'
                           : usesSkinPts
                           ? 'bg-[#281A33]/85 border-[#8BE8FF]/35'
                           : o.id === 'grey_hoodie'
@@ -690,10 +710,10 @@ export function ShopModal({
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
-                        {activeHeroId === 'meerkat' && o.id === 'grey_hoodie' ? (
+                        {previewHeroId === 'meerkat' && o.id === 'grey_hoodie' ? (
                           <OutfitPreview id={o.id} />
                         ) : (
-                          <HeroAvatar heroId={activeHeroId} outfit={o.id} size={50} />
+                          <HeroAvatar heroId={previewHeroId} outfit={o.id} size={50} />
                         )}
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-[#FFF8EB]">
@@ -711,10 +731,23 @@ export function ShopModal({
                           <div className="text-xs text-[#FFF8EB]/72 mt-0.5 leading-snug">
                             {o.description}
                           </div>
+                          <div
+                            className={`mt-1 text-[10px] font-bold ${
+                              allowedNames.length > 0
+                                ? compatible
+                                  ? 'text-[#84E3B0]'
+                                  : 'text-[#FDBA74]'
+                                : 'text-[#FFF8EB]/50'
+                            }`}
+                          >
+                            {allowedNames.length > 0
+                              ? `Alleen: ${allowedNames.join(', ')}`
+                              : 'Past op alle helden'}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="mt-4 flex items-center justify-between gap-3">
+                      <div className="mt-4 flex items-center justify-between gap-2">
                         <span
                           className={`font-mono-num text-xs font-semibold inline-flex items-center gap-1 ${
                             usesSkinPts && !owned ? 'text-[#8BE8FF]' : 'text-[#FFE14D]'
@@ -735,6 +768,23 @@ export function ShopModal({
                           <span className="text-xs font-semibold text-[#84E3B0] whitespace-nowrap">
                             Aan
                           </span>
+                        ) : owned && !compatible ? (
+                          firstUnlockedAllowed ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSwitchHero(firstUnlockedAllowed);
+                                onEquipOutfit(o.id);
+                              }}
+                              className="px-3 py-1.5 rounded-md bg-orange-500/25 border border-orange-400/50 hover:bg-orange-500/35 text-[11px] font-semibold text-orange-200 cursor-pointer whitespace-nowrap"
+                            >
+                              Wissel naar {HEROES.find((h) => h.id === firstUnlockedAllowed)?.name}
+                            </button>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-[#FDBA74] whitespace-nowrap">
+                              Andere held nodig
+                            </span>
+                          )
                         ) : owned ? (
                           <button
                             type="button"

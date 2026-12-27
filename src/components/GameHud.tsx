@@ -1,4 +1,5 @@
-import { Flame, Heart, Home, Pause, Shield, ShoppingBag, SlidersHorizontal, Swords, Volume2, VolumeX } from 'lucide-react';
+import { Flame, Heart, Home, Pause, Shield, ShoppingBag, SlidersHorizontal, Swords, Timer, Volume2, VolumeX } from 'lucide-react';
+import { formatSurvivalTime } from '../firebase/leaderboard';
 import { HudSnapshot } from '../game/types';
 import { BananaIcon } from './BananaIcon';
 import { HeroAvatar } from './HeroAvatar';
@@ -89,18 +90,19 @@ export function GameHud({
               <span className="text-emerald-300">Jij {hud.showdownMyKos ?? 0}</span>
               <span className="text-amber-300/60">–</span>
               <span className="text-orange-300">
-                {hud.showdownOppKos ?? 0} {hud.showdownOpponentName ?? 'Vriend'}
+                {hud.showdownOppKos ?? 0} {hud.isBotShowdown ? 'BOT' : hud.showdownOpponentName ?? 'Vriend'}
               </span>
             </div>
           ) : hud.gameMode === 'survival' ? (
             <>
-              <div className="hidden lg:block text-xs font-medium text-[#FFF8EB]/78 whitespace-nowrap">
-                {hud.mapName}
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/45 bg-[#2d170b]/90 px-2.5 py-1 text-xs sm:text-sm font-black font-mono-num text-[#FFE14D] shadow whitespace-nowrap">
+                <Timer className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                <span>{formatSurvivalTime(hud.survivalSeconds ?? 0)}</span>
               </div>
-              <span className="text-[#FFF8EB]/30 text-xs hidden lg:inline" aria-hidden="true">
+              <span className="text-[#FFF8EB]/30 text-xs hidden sm:inline" aria-hidden="true">
                 ·
               </span>
-              <div className="text-xs sm:text-sm font-black text-[#FFE14D] whitespace-nowrap">
+              <div className="hidden sm:block text-xs font-bold text-[#FFF8EB]/90 whitespace-nowrap">
                 Overleving · Golf {hud.round}
               </div>
               <span className="text-[#FFF8EB]/30 text-xs hidden md:inline" aria-hidden="true">
