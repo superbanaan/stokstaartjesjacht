@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Play,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
   Users,
@@ -24,6 +25,7 @@ import {
   ClubMessageDoc,
   createClub,
   fetchClubs,
+  formatSocialError,
   joinClub,
   leaveClub,
   sendClubMessage,
@@ -47,6 +49,14 @@ interface ClubsModalProps {
 }
 
 const ACCENT_OPTIONS = ['#EA580C', '#16A34A', '#2563EB', '#9333EA', '#E11D48', '#0891B2'];
+const QUICK_CHAT = ['Hoi!', 'Klaar?', 'Start arena!', 'Goed gespeeld!'];
+
+function formatChatTime(date: Date | null | undefined): string {
+  if (!date) return 'nu';
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
 export const ClubsModal: React.FC<ClubsModalProps> = ({
   open,
@@ -77,10 +87,21 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
   const [messages, setMessages] = useState<ClubMessageDoc[]>([]);
   const [chatText, setChatText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [chatRetryKey, setChatRetryKey] = useState(0);
+  const [joinedClubId, setJoinedClubId] = useState<string | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const memberByUid = useMemo(() => {
+    const map = new Map<string, ClubMemberDoc>();
+    for (const m of members) map.set(m.uid, m);
+    return map;
+  }, [members]);
 
   const myProfile = {
     displayName: progress.displayName || user?.displayName?.slice(0, 24) || 'Stokstaart',
-    iconId: (progress.profileIcon || 'meerkat') as AvatarIconId,
+    iconId: (progress.profileIcon || 'hoodie_meerkat') as AvatarIconId,
     titleId: progress.profileTitle || 'scout',
     heroId: progress.equippedHero,
     outfitId: progress.equippedOutfit,
@@ -96,8 +117,8 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
         const refreshed = list.find((c) => c.id === activeClub.id);
         if (refreshed) onClubChange(refreshed);
       }
-    } catch {
-      setError('Kon clubs niet ophalen.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon clubs niet ophalen.'));
     } finally {
       setLoading(false);
     }
@@ -114,21 +135,53 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
     if (!open || !activeClub) {
       setMembers([]);
       setMessages([]);
+      setChatError(null);
+      setMembersError(null);
       return;
     }
-    const unsubMembers = subscribeClubMembers(activeClub.id, setMembers);
+    setChatError(null);
+    setMembersError(null);
+    const unsubMembers = subscribeClubMembers(
+      activeClub.id,
+      (list) => {
+        setMembers(list);
+        setMembersError(null);
+      },
+      (err) => {
+        setMembersError(formatSocialError(err, 'Kon ledenlijst niet live laden.'));
+      }
+    );
     const unsubMsgs = user
-      ? subscribeClubMessages(activeClub.id, setMessages)
+      ? subscribeClubMessages(
+          activeClub.id,
+          (list) => {
+            setMessages(list);
+            setChatError(null);
+          },
+          (err) => {
+            setChatError(formatSocialError(err, 'Clubchat kon niet laden.'));
+          }
+        )
       : () => {};
     return () => {
       unsubMembers();
       unsubMsgs();
     };
-  }, [open, activeClub?.id, user?.uid]);
+  }, [open, activeClub?.id, user?.uid, chatRetryKey]);
+
+  useEffect(() => {
+    if (open && tab === 'room' && messages.length > 0) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [open, tab, messages.length]);
 
   if (!open) return null;
 
-  const isMember = Boolean(user && activeClub && members.some((m) => m.uid === user.uid));
+  const isMember = Boolean(
+    user &&
+      activeClub &&
+      (members.some((m) => m.uid === user.uid) || joinedClubId === activeClub.id)
+  );
   const myMemberDoc = user ? members.find((m) => m.uid === user.uid) : undefined;
   const isOwner = Boolean(user && activeClub && activeClub.ownerUid === user.uid);
 
@@ -146,14 +199,16 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
         accentColor,
         member: myProfile,
       });
+      setJoinedClubId(club.id);
       onClubChange(club);
       setName('');
       setTag('');
       setDescription('');
       setTab('room');
+      setChatRetryKey((k) => k + 1);
       await loadClubs();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kon club niet aanmaken.');
+      setError(formatSocialError(err, 'Kon club niet aanmaken.'));
     } finally {
       setCreating(false);
     }
@@ -166,12 +221,14 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
     }
     setError(null);
     try {
-      await joinClub(club, myProfile);
-      onClubChange({ ...club, memberCount: club.memberCount + 1 });
+      const nextCount = await joinClub(club, myProfile);
+      setJoinedClubId(club.id);
+      onClubChange({ ...club, memberCount: nextCount });
       setTab('room');
+      setChatRetryKey((k) => k + 1);
       await loadClubs();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kon niet toetreden.');
+      setError(formatSocialError(err, 'Kon niet toetreden tot de club.'));
     }
   };
 
@@ -180,11 +237,12 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
     setError(null);
     try {
       await leaveClub(activeClub);
+      setJoinedClubId(null);
       onClubChange(null);
       setTab('browse');
       await loadClubs();
-    } catch {
-      setError('Kon club niet verlaten.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon club niet verlaten.'));
     }
   };
 
@@ -195,8 +253,8 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
         ...myProfile,
         ready: !myMemberDoc.ready,
       });
-    } catch {
-      setError('Kon status niet wijzigen.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon status niet wijzigen.'));
     }
   };
 
@@ -205,23 +263,30 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
     try {
       await updateClubMap(activeClub.id, newMapId);
       onClubChange({ ...activeClub, mapId: newMapId });
-    } catch {
-      setError('Kon kaart niet wijzigen.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon kaart niet wijzigen.'));
+    }
+  };
+
+  const submitChatMessage = async (rawText: string) => {
+    if (!activeClub || !user || !isMember) return;
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+    setSendingChat(true);
+    setChatError(null);
+    try {
+      await sendClubMessage(activeClub.id, myProfile.displayName, trimmed);
+      setChatText('');
+    } catch (err) {
+      setChatError(formatSocialError(err, 'Bericht versturen mislukt.'));
+    } finally {
+      setSendingChat(false);
     }
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeClub || !user || !chatText.trim()) return;
-    setSendingChat(true);
-    try {
-      await sendClubMessage(activeClub.id, myProfile.displayName, chatText);
-      setChatText('');
-    } catch {
-      setError('Bericht versturen mislukt.');
-    } finally {
-      setSendingChat(false);
-    }
+    await submitChatMessage(chatText);
   };
 
   const getMapName = (mId: MapId) => MAPS.find((m) => m.id === mId)?.name ?? 'Savanne';
@@ -562,18 +627,23 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                  {membersError && (
+                    <div className="rounded-lg border border-red-400/35 bg-red-950/50 px-2.5 py-1.5 text-[11px] font-bold text-red-200">
+                      {membersError}
+                    </div>
+                  )}
+                  <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
                     {members.map((m) => (
                       <div
                         key={m.uid}
                         className="flex items-center justify-between gap-2 rounded-xl bg-[#18100a] px-2.5 py-2"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <ProfileIcon iconId={m.iconId} size={18} />
+                          <ProfileIcon iconId={m.iconId} size={22} />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1 text-xs font-black text-white truncate">
                               {m.displayName}
-                              {m.role === 'owner' && <Crown size={11} className="text-amber-400" />}
+                              {m.role === 'owner' && <Crown size={11} className="text-amber-400 shrink-0" />}
                             </div>
                             <div className="text-[10px] text-amber-200/70 truncate">
                               {getProfileTitleById(m.titleId).label}
@@ -592,33 +662,113 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
 
                 {/* Live Chat */}
                 <div className="flex flex-col rounded-2xl border border-amber-200/15 bg-[#261a11] p-3.5">
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-200">
-                    <MessageSquare size={13} /> Clubchat
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-200">
+                      <MessageSquare size={13} className="text-emerald-400" /> Clubchat
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setChatRetryKey((k) => k + 1)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-amber-100 hover:bg-white/20 cursor-pointer"
+                      aria-label="Ververs chat"
+                    >
+                      <RefreshCw size={11} /> Ververs
+                    </button>
                   </div>
-                  <div className="flex-1 max-h-48 min-h-[140px] overflow-y-auto space-y-2 pr-1">
-                    {messages.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-amber-100/50">
-                        Nog geen berichten — zeg hoi!
+
+                  {chatError && (
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-400/40 bg-red-950/60 px-2.5 py-1.5 text-[11px] font-bold text-red-200">
+                      <span>{chatError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setChatRetryKey((k) => k + 1)}
+                        className="shrink-0 rounded-md bg-red-500/25 px-2 py-0.5 text-[10px] font-black text-red-100 hover:bg-red-500/40 cursor-pointer"
+                      >
+                        Opnieuw
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex-1 max-h-60 min-h-[160px] overflow-y-auto space-y-2 rounded-xl border border-white/5 bg-[#150e09] p-2.5">
+                    {!user ? (
+                      <div className="py-10 text-center text-xs font-bold text-amber-100/60">
+                        Log in met Google om de clubchat te lezen en mee te praten.
+                      </div>
+                    ) : !isMember ? (
+                      <div className="py-10 text-center text-xs font-bold text-amber-100/60">
+                        Word eerst lid van deze club om te chatten.
+                      </div>
+                    ) : messages.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-amber-100/55">
+                        Nog geen berichten — zeg hoi of kies een snelbericht hieronder!
                       </div>
                     ) : (
-                      messages.map((msg) => (
-                        <div key={msg.id} className="rounded-xl bg-[#18100a] px-2.5 py-1.5">
-                          <div className="text-[10px] font-black text-amber-300">
-                            {msg.displayName}
+                      messages.map((msg) => {
+                        const mine = Boolean(user && msg.uid === user.uid);
+                        const sender = memberByUid.get(msg.uid);
+                        const senderIcon = sender?.iconId ?? (mine ? myProfile.iconId : 'meerkat');
+                        const senderIsOwner = sender?.role === 'owner' || msg.uid === activeClub.ownerUid;
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'}`}
+                          >
+                            {!mine && <ProfileIcon iconId={senderIcon} size={22} className="shrink-0 mb-0.5" />}
+                            <div
+                              className={`max-w-[82%] rounded-2xl px-3 py-2 shadow ${
+                                mine
+                                  ? 'rounded-br-sm bg-emerald-600/35 border border-emerald-400/35 text-white'
+                                  : 'rounded-bl-sm bg-[#241810] border border-amber-200/15 text-amber-50'
+                              }`}
+                            >
+                              <div className="mb-0.5 flex items-center gap-1.5 text-[10px]">
+                                <span className={`font-black ${mine ? 'text-emerald-200' : 'text-amber-300'}`}>
+                                  {mine ? 'Jij' : msg.displayName}
+                                </span>
+                                {senderIsOwner && <Crown size={10} className="text-amber-400 shrink-0" />}
+                                <span className="text-amber-100/45 ml-auto">
+                                  {formatChatTime(msg.createdAt)}
+                                </span>
+                              </div>
+                              <div className="text-xs leading-snug break-words">{msg.text}</div>
+                            </div>
                           </div>
-                          <div className="text-xs text-white break-words">{msg.text}</div>
-                        </div>
-                      ))
+                        );
+                      })
                     )}
+                    <div ref={chatEndRef} />
                   </div>
-                  <form onSubmit={handleSendChat} className="mt-2.5 flex gap-2">
+
+                  {isMember && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {QUICK_CHAT.map((phrase) => (
+                        <button
+                          key={phrase}
+                          type="button"
+                          disabled={sendingChat}
+                          onClick={() => submitChatMessage(phrase)}
+                          className="rounded-lg border border-amber-200/20 bg-[#1a110b] px-2 py-1 text-[10px] font-bold text-amber-100/90 hover:border-emerald-400/50 hover:bg-emerald-500/15 cursor-pointer disabled:opacity-40"
+                        >
+                          {phrase}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSendChat} className="mt-2 flex gap-2">
                     <input
                       type="text"
                       value={chatText}
                       maxLength={240}
                       onChange={(e) => setChatText(e.target.value)}
-                      placeholder="Typ een bericht..."
-                      disabled={!isMember}
+                      placeholder={
+                        !user
+                          ? 'Log eerst in...'
+                          : !isMember
+                            ? 'Word eerst lid...'
+                            : 'Typ een bericht...'
+                      }
+                      disabled={!isMember || sendingChat}
                       className="flex-1 rounded-xl border border-amber-200/20 bg-[#140d08] px-3 py-2 text-xs text-white outline-none focus:border-emerald-400 disabled:opacity-50"
                     />
                     <button

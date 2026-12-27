@@ -3711,55 +3711,69 @@ export function drawHeroTopDown(
   }
 
   // Hero-specific tail / wings
-  if (heroId === 'eagle') {
+  if (heroId === 'eagle' || heroId === 'sky_griffin') {
     const flap = Math.sin(walkPhase * 0.6 + tailWag * 0.5) * 0.16;
     const wingCol =
-      outfit === 'golden_fur'
+      heroId === 'sky_griffin'
+        ? '#E0F2FE'
+        : outfit === 'golden_fur'
         ? '#C99824'
-        : outfit === 'shadow_aura'
+        : outfit === 'shadow_aura' || outfit === 'eclipse_cloak'
         ? '#2B1E3D'
-        : outfit === 'neon_glow'
-        ? '#163D4A'
-        : outfit === 'emerald_spirit'
+        : outfit === 'neon_glow' || outfit === 'sky_armor'
+        ? '#1D4ED8'
+        : outfit === 'emerald_spirit' || outfit === 'jungle_crown'
         ? '#1E6E46'
-        : outfit === 'lava_king'
+        : outfit === 'lava_king' || outfit === 'magma_scales'
         ? '#2B1612'
         : '#5C3D24';
-    ctx.save();
-    ctx.rotate(-flap);
-    ctx.fillStyle = wingCol;
-    ctx.strokeStyle = outfit === 'neon_glow' ? '#40E8FF' : '#2B1B0F';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(6, -5);
-    ctx.quadraticCurveTo(-8, -28, -22, -22);
-    ctx.quadraticCurveTo(-12, -10, -8, -4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    const featherTip =
+      heroId === 'sky_griffin'
+        ? '#3B82F6'
+        : outfit === 'sky_armor'
+        ? '#BAE6FD'
+        : outfit === 'golden_fur'
+        ? '#FFF1A6'
+        : '#362314';
 
-    ctx.save();
-    ctx.rotate(flap);
-    ctx.fillStyle = wingCol;
-    ctx.strokeStyle = outfit === 'neon_glow' ? '#40E8FF' : '#2B1B0F';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(6, 5);
-    ctx.quadraticCurveTo(-8, 28, -22, 22);
-    ctx.quadraticCurveTo(-12, 10, -8, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    const drawWing = (sign: number) => {
+      ctx.save();
+      ctx.rotate(sign * flap);
+      ctx.fillStyle = wingCol;
+      ctx.strokeStyle = outfit === 'neon_glow' || outfit === 'sky_armor' ? '#67E8F9' : '#2B1B0F';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(6, sign * 5);
+      ctx.quadraticCurveTo(-8, sign * 29, -23, sign * 22);
+      ctx.quadraticCurveTo(-13, sign * 11, -8, sign * 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Layered primary & secondary feather arcs
+      ctx.strokeStyle = featherTip;
+      ctx.lineWidth = 1.4;
+      for (let f = 0; f < 3; f++) {
+        ctx.beginPath();
+        ctx.moveTo(1 - f * 5, sign * (10 + f * 3));
+        ctx.quadraticCurveTo(-9 - f * 3.5, sign * (18 + f * 2), -17 - f * 1.8, sign * (18 + f * 1.2));
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    drawWing(-1);
+    drawWing(1);
 
-    ctx.fillStyle = outfit === 'lava_king' ? '#FF8B3D' : '#F2EDE4';
+    ctx.fillStyle = outfit === 'lava_king' || outfit === 'magma_scales' ? '#FF8B3D' : heroId === 'sky_griffin' ? '#FDE047' : '#F2EDE4';
+    ctx.strokeStyle = 'rgba(40,25,14,0.35)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(-10, 0);
-    ctx.lineTo(-24, -7);
-    ctx.lineTo(-24, 7);
+    ctx.lineTo(-24, -7.5);
+    ctx.lineTo(-22, 0);
+    ctx.lineTo(-24, 7.5);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   } else if (heroId === 'jaguar') {
     ctx.save();
     ctx.translate(-14, 0);
@@ -3885,15 +3899,37 @@ export function drawHeroTopDown(
     ctx.ellipse(-9 + stride * 0.4, 10, 6.2, 3.2, -0.35, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (heroId !== 'eagle') {
+  } else if (heroId !== 'eagle' && heroId !== 'sky_griffin') {
     ctx.fillStyle = pawColor;
+    ctx.strokeStyle = 'rgba(22,12,6,0.45)';
+    ctx.lineWidth = 0.9;
     const pr = heroId === 'polar_bear' || heroId === 'panda' ? 5.2 : 3.8;
-    ctx.beginPath();
-    ctx.arc(6 + stride, -10, pr, 0, Math.PI * 2);
-    ctx.arc(6 - stride, 10, pr, 0, Math.PI * 2);
-    ctx.arc(-6 - stride, -9, pr * 0.9, 0, Math.PI * 2);
-    ctx.arc(-6 + stride, 9, pr * 0.9, 0, Math.PI * 2);
-    ctx.fill();
+    const paws: Array<[number, number, number]> = [
+      [6 + stride, -10, pr],
+      [6 - stride, 10, pr],
+      [-6 - stride, -9, pr * 0.9],
+      [-6 + stride, 9, pr * 0.9],
+    ];
+    for (const [px, py, rad] of paws) {
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Tiny front claw tips for realism
+    ctx.strokeStyle = '#1E140E';
+    ctx.lineWidth = 1.0;
+    for (const [px, py] of [
+      [6 + stride, -10],
+      [6 - stride, 10],
+    ]) {
+      for (const dy of [-1.8, 0, 1.8]) {
+        ctx.beginPath();
+        ctx.moveTo(px + pr * 0.7, py + dy);
+        ctx.lineTo(px + pr + 1.4, py + dy * 1.1);
+        ctx.stroke();
+      }
+    }
   }
 
   // Body dimensions tailored per animal
@@ -4033,12 +4069,81 @@ export function drawHeroTopDown(
     ctx.lineTo(0, 0);
     ctx.lineTo(-7, 5);
     ctx.stroke();
-  } else if (outfit === 'emerald_spirit') {
+  } else if (outfit === 'emerald_spirit' || outfit === 'jungle_crown') {
     ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#8BF2AF', '#34A863', '#14522E');
-    ctx.strokeStyle = '#D4FFE0';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = outfit === 'jungle_crown' ? '#FDE047' : '#D4FFE0';
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
     ctx.ellipse(-1, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit === 'street_hoodie') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, -1, rx + 2, '#A1A8B3', '#6F7785', '#3B424D');
+    ctx.strokeStyle = '#FF7A26';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 0.8, ry + 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#FFD166';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-4, -ry + 2);
+    ctx.lineTo(-4, ry - 2);
+    ctx.stroke();
+  } else if (outfit === 'frost_viking') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#CFE8FA', '#6FA5CC', '#2C5373');
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 1, ry + 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit === 'sky_armor') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#E0F2FE', '#60A5FA', '#1E3A8A');
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 0.8, ry + 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit === 'reef_pirate') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#5EEAD4', '#0E7490', '#083344');
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 0.6, ry + 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit === 'magma_scales') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#6E3524', '#3B1B15', '#1A0A08');
+    ctx.strokeStyle = '#FF7A1A';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 0.8, ry + 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-7, -5);
+    ctx.lineTo(-1, 0);
+    ctx.lineTo(-7, 5);
+    ctx.stroke();
+  } else if (outfit === 'bamboo_monk') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#FDE68A', '#CA8A04', '#713F12');
+    ctx.strokeStyle = '#4D7C0F';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 0.6, ry + 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit === 'eclipse_cloak') {
+    ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, '#6D28D9', '#2E1065', '#0F0521');
+    ctx.strokeStyle = '#F472B6';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, rx + 0.8, ry + 0.8, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
@@ -4104,17 +4209,28 @@ export function drawHeroTopDown(
       drawRosette(ctx, 4, -2, 2.8, '#A86E22', '#26180C');
     } else if (heroId === 'crocodile' || heroId === 'komodo') {
       ctx.fillStyle = heroId === 'crocodile' ? '#2B4520' : '#382B22';
+      ctx.strokeStyle = 'rgba(220,255,180,0.28)';
+      ctx.lineWidth = 0.8;
       [-8, -3, 2, 7].forEach((sx) => {
         ctx.beginPath();
-        ctx.arc(sx, 0, 2.2, 0, Math.PI * 2);
+        ctx.arc(sx, 0, 2.3, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       });
     } else if (heroId === 'sea_turtle') {
       ctx.strokeStyle = '#A8F0E4';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.ellipse(-1, 0, rx * 0.58, ry * 0.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(-1, 0, rx * 0.56, ry * 0.58, 0, 0, Math.PI * 2);
       ctx.stroke();
+      // Hexagonal scute grid lines
+      for (const a of [0, 1, 2, 3, 4, 5]) {
+        const ang = (a / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(-1 + Math.cos(ang) * rx * 0.56, Math.sin(ang) * ry * 0.58);
+        ctx.lineTo(-1 + Math.cos(ang) * rx * 0.92, Math.sin(ang) * ry * 0.92);
+        ctx.stroke();
+      }
     } else if (heroId === 'panda') {
       ctx.strokeStyle = '#1D1E22';
       ctx.lineWidth = 5;
@@ -4123,9 +4239,16 @@ export function drawHeroTopDown(
       ctx.lineTo(2, ry - 1);
       ctx.stroke();
     } else {
-      drawFurStrokes(ctx, -2, 0, rx, ry, heroId === 'polar_bear' ? '#95A9B8' : '#3B2313', 7);
+      drawFurStrokes(ctx, -2, 0, rx, ry, heroId === 'polar_bear' ? '#95A9B8' : '#3B2313', 9);
     }
   }
+
+  // Directional soft rim highlight crescent along top-front torso
+  ctx.strokeStyle = 'rgba(255, 248, 225, 0.34)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(-1, -1.2, rx - 1.4, ry - 1.6, 0, Math.PI * 1.08, Math.PI * 1.88);
+  ctx.stroke();
 
   // Shield on left flank
   if (hasShield && shield.id !== 'none') {
@@ -4326,8 +4449,46 @@ export function drawHeroTopDown(
       : heroId === 'crystal_lynx'
       ? '#8BF2FF'
       : '#362112';
-  drawEye(ctx, hx + (heroId === 'crocodile' ? -1 : 3.2), heroId === 'crocodile' ? -3.4 : -3.8, 1.65, eyeIris);
-  drawEye(ctx, hx + (heroId === 'crocodile' ? -1 : 3.2), heroId === 'crocodile' ? 3.4 : 3.8, 1.65, eyeIris);
+  drawEye(ctx, hx + (heroId === 'crocodile' ? -1 : 3.2), heroId === 'crocodile' ? -3.4 : -3.8, 1.7, eyeIris);
+  drawEye(ctx, hx + (heroId === 'crocodile' ? -1 : 3.2), heroId === 'crocodile' ? 3.4 : 3.8, 1.7, eyeIris);
+
+  // Subtle brow ridges + directional head rim highlight
+  ctx.strokeStyle = heroId === 'polar_bear' ? 'rgba(90,115,135,0.48)' : 'rgba(30,18,10,0.48)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.arc(hx + 2.2, -3.9, 2.6, Math.PI * 0.85, Math.PI * 1.45);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(hx + 2.2, 3.9, 2.6, Math.PI * 0.55, Math.PI * 1.15);
+  ctx.stroke();
+
+  // Delicate whiskers on mammals
+  if (
+    heroId === 'meerkat' ||
+    heroId === 'jaguar' ||
+    heroId === 'fennec' ||
+    heroId === 'night_wolf' ||
+    heroId === 'crystal_lynx' ||
+    heroId === 'eclipse_panther'
+  ) {
+    ctx.strokeStyle = 'rgba(255,248,235,0.58)';
+    ctx.lineWidth = 0.85;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(hx + hrx - 2.5, s * 2.4);
+      ctx.lineTo(hx + hrx + 2.8, s * 6.4);
+      ctx.moveTo(hx + hrx - 1.5, s * 3.1);
+      ctx.lineTo(hx + hrx + 4.0, s * 5.2);
+      ctx.stroke();
+    }
+  }
+
+  // Soft sunlit rim on crown of head
+  ctx.strokeStyle = 'rgba(255,250,235,0.34)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.ellipse(hx, -0.6, hrx - 1.2, hry - 1.2, 0, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
 
   // Outfit headgear custom-scaled to hero head radius (hrx / hry)
   const capR = Math.min(hrx, hry + 1.5);
@@ -4397,25 +4558,72 @@ export function drawHeroTopDown(
   } else if (outfit === 'ninja') {
     ctx.fillStyle = '#3B82C4';
     ctx.fillRect(hx - 4, -hry - 0.3, 3.8, hry * 2 + 0.6);
-  } else if (outfit === 'royal' || outfit === 'lava_king') {
-    ctx.fillStyle = outfit === 'lava_king' ? '#FF7824' : '#FFD54F';
-    ctx.strokeStyle = outfit === 'lava_king' ? '#FFE066' : '#9A630F';
+  } else if (outfit === 'royal' || outfit === 'lava_king' || outfit === 'jungle_crown' || outfit === 'star_king') {
+    ctx.fillStyle = outfit === 'lava_king' ? '#FF7824' : outfit === 'jungle_crown' ? '#4ADE80' : '#FFD54F';
+    ctx.strokeStyle = outfit === 'lava_king' ? '#FFE066' : outfit === 'jungle_crown' ? '#14532D' : '#9A630F';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(hx - 2.5, 0, 6.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = outfit === 'lava_king' ? '#241410' : '#C9422B';
+    ctx.fillStyle = outfit === 'lava_king' ? '#241410' : outfit === 'jungle_crown' ? '#FDE047' : '#C9422B';
     ctx.beginPath();
     ctx.arc(hx - 2.5, 0, 2.5, 0, Math.PI * 2);
     ctx.fill();
+  } else if (outfit === 'street_hoodie') {
+    ctx.strokeStyle = '#737B87';
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.arc(hx - 1.5, 0, capR - 0.3, Math.PI * 0.56, Math.PI * 1.44);
+    ctx.stroke();
+    ctx.strokeStyle = '#FF7A26';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(hx - 1.5, 0, capR - 0.3, Math.PI * 0.62, Math.PI * 1.38);
+    ctx.stroke();
+  } else if (outfit === 'frost_viking') {
+    ctx.fillStyle = '#94A3B8';
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(hx - 2, 0, capR * 0.85, Math.PI * 0.55, Math.PI * 1.45);
+    ctx.fill();
+    ctx.stroke();
+    // White Viking horns
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.moveTo(hx - 2, -hry * 0.9);
+    ctx.lineTo(hx + 2, -hry * 1.45);
+    ctx.lineTo(hx - 6, -hry * 1.15);
+    ctx.closePath();
+    ctx.moveTo(hx - 2, hry * 0.9);
+    ctx.lineTo(hx + 2, hry * 1.45);
+    ctx.lineTo(hx - 6, hry * 1.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit === 'reef_pirate') {
+    ctx.fillStyle = '#0F3D56';
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(hx + 4, 0);
+    ctx.lineTo(hx - 7, -hry * 1.12);
+    ctx.lineTo(hx - 5, hry * 1.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 
-  // Nose
-  if (heroId !== 'eagle') {
-    ctx.fillStyle = '#24140B';
+  // Glossy wet nose + specular highlight dot
+  if (heroId !== 'eagle' && heroId !== 'sky_griffin') {
+    ctx.fillStyle = '#1D1009';
     ctx.beginPath();
-    ctx.ellipse(hx + hrx - 0.6, 0, 2.4, 2.0, 0, 0, Math.PI * 2);
+    ctx.ellipse(hx + hrx - 0.6, 0, 2.5, 2.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.beginPath();
+    ctx.ellipse(hx + hrx - 1.2, -0.7, 0.9, 0.55, -0.3, 0, Math.PI * 2);
     ctx.fill();
   }
 }

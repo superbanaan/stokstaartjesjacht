@@ -134,7 +134,51 @@ const VALID_ICONS = new Set<string>([
   'trident',
   'trophy',
   'diamond',
+  'jaguar_badge',
+  'fennec_badge',
+  'polar_badge',
+  'eagle_badge',
+  'croc_badge',
+  'komodo_badge',
+  'turtle_badge',
+  'panda_badge',
+  'wolf_badge',
+  'lynx_badge',
+  'griffin_badge',
+  'panther_badge',
+  'viking_helm',
+  'samurai_helm',
+  'golden_mask',
+  'ice_crown',
+  'meteor',
+  'galaxy_orb',
 ]);
+
+export function formatSocialError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{') && trimmed.includes('"error"')) {
+    if (trimmed.includes('Missing or insufficient permissions') || trimmed.includes('permission-denied')) {
+      return 'Geen toegang. Controleer of je bent ingelogd met een geverifieerd Google-account.';
+    }
+    if (trimmed.includes('unavailable') || trimmed.includes('offline') || trimmed.includes('network')) {
+      return 'Geen verbinding met de server. Probeer het zo opnieuw.';
+    }
+    return fallback;
+  }
+  if (/permission[-_ ]denied|missing or insufficient permissions/i.test(raw)) {
+    return 'Geen toegang. Log opnieuw in met Google en probeer het nog eens.';
+  }
+  if (/failed-precondition|index/i.test(raw)) {
+    return 'De server werkt de lijst nog bij. Probeer het over een moment opnieuw.';
+  }
+  if (/network|unavailable|offline/i.test(raw)) {
+    return 'Geen verbinding. Controleer je internet en probeer het opnieuw.';
+  }
+  if (raw.length > 180) return fallback;
+  return raw;
+}
 
 const VALID_HEROES = new Set<string>([
   'meerkat',
@@ -395,6 +439,20 @@ export async function fetchPublicProfiles(maxCount: number = 50): Promise<Public
 export async function findProfileByFriendCode(code: string): Promise<PublicProfile | null> {
   const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (clean.length < 4) return null;
+  try {
+    const q = query(
+      collection(db, 'publicProfiles'),
+      where('friendCode', '==', clean),
+      limit(10)
+    );
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const first = snap.docs[0];
+      return mapProfile(first.id, first.data() as Record<string, unknown>);
+    }
+  } catch {
+    // Fallback below for older rule sets or exact prefix mismatch
+  }
   const profiles = await fetchPublicProfiles(50);
   return profiles.find((p) => p.friendCode.toUpperCase() === clean) ?? null;
 }
@@ -698,16 +756,21 @@ export async function joinClub(
     heroId: HeroId;
     outfitId: OutfitId;
   }
-): Promise<void> {
+): Promise<number> {
   const user = auth.currentUser;
   if (!user) throw new Error('Log eerst in met Google om lid te worden.');
-  if (club.memberCount >= 50) throw new Error('Deze club zit al vol (max 50 leden).');
 
   const clubRef = doc(db, 'clubs', club.id);
   const memberRef = doc(db, 'clubs', club.id, 'members', user.uid);
-  const existing = await getDoc(memberRef);
-  if (existing.exists()) return;
+  const [clubSnap, existing] = await Promise.all([getDoc(clubRef), getDoc(memberRef)]);
+  if (!clubSnap.exists()) throw new Error('Deze club bestaat niet meer.');
+  const freshData = clubSnap.data() as Record<string, unknown>;
+  const freshCount =
+    typeof freshData.memberCount === 'number' ? freshData.memberCount : club.memberCount;
+  if (existing.exists()) return freshCount;
+  if (freshCount >= 50) throw new Error('Deze club zit al vol (max 50 leden).');
 
+  const nextCount = clampInt(freshCount + 1, 1, 50);
   const batch = writeBatch(db);
   batch.set(memberRef, {
     uid: user.uid,
@@ -721,12 +784,13 @@ export async function joinClub(
     joinedAt: serverTimestamp(),
   });
   batch.update(clubRef, {
-    memberCount: clampInt(club.memberCount + 1, 1, 50),
+    memberCount: nextCount,
     updatedAt: serverTimestamp(),
   });
 
   try {
     await batch.commit();
+    return nextCount;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `clubs/${club.id}`);
   }
@@ -738,9 +802,16 @@ export async function leaveClub(club: ClubDoc): Promise<void> {
   const clubRef = doc(db, 'clubs', club.id);
   const memberRef = doc(db, 'clubs', club.id, 'members', user.uid);
 
-  if (club.ownerUid === user.uid && club.memberCount <= 1) {
+  const [clubSnap, memberSnap] = await Promise.all([getDoc(clubRef), getDoc(memberRef)]);
+  if (!clubSnap.exists()) return;
+  const freshData = clubSnap.data() as Record<string, unknown>;
+  const freshCount =
+    typeof freshData.memberCount === 'number' ? freshData.memberCount : club.memberCount;
+  const freshOwner = typeof freshData.ownerUid === 'string' ? freshData.ownerUid : club.ownerUid;
+
+  if (freshOwner === user.uid && freshCount <= 1) {
     try {
-      await deleteDoc(memberRef);
+      if (memberSnap.exists()) await deleteDoc(memberRef);
       await deleteDoc(clubRef);
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `clubs/${club.id}`);
@@ -748,10 +819,12 @@ export async function leaveClub(club: ClubDoc): Promise<void> {
     return;
   }
 
+  if (!memberSnap.exists()) return;
+
   const batch = writeBatch(db);
   batch.delete(memberRef);
   batch.update(clubRef, {
-    memberCount: Math.max(1, club.memberCount - 1),
+    memberCount: Math.max(1, freshCount - 1),
     updatedAt: serverTimestamp(),
   });
 
@@ -1055,11 +1128,21 @@ export async function sendFriendRequest(
   const docRef = doc(db, 'friendRequests', reqId);
   const path = `friendRequests/${reqId}`;
 
-  try {
-    const existing = await getDoc(docRef);
-    if (existing.exists()) {
-      throw new Error('Er bestaat al een vriendschap of verzoek met deze speler.');
+  // Avoid getDoc on a non-existent doc (rules evaluate existing() on null and deny it).
+  // Check existing friend links via the permitted list queries instead.
+  const myRequests = await fetchFriendRequests();
+  const already = myRequests.find((r) => r.id === reqId);
+  if (already) {
+    if (already.status === 'accepted') {
+      throw new Error(`Je bent al vrienden met ${target.displayName}!`);
     }
+    if (already.toUid === user.uid) {
+      throw new Error(`${target.displayName} heeft je al een verzoek gestuurd — accepteer het hierboven!`);
+    }
+    throw new Error(`Je hebt al een verzoek gestuurd naar ${target.displayName}.`);
+  }
+
+  try {
     await setDoc(docRef, {
       fromUid: user.uid,
       toUid: target.uid,
@@ -1074,7 +1157,6 @@ export async function sendFriendRequest(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Er bestaat al')) throw error;
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }

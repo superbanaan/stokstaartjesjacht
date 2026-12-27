@@ -22,6 +22,7 @@ import { HeroAvatar } from './HeroAvatar';
 export type LeaderboardTab = 'score' | 'survival';
 
 interface LeaderboardModalProps {
+  playerName: string;
   bestScore: number;
   highestLevel: number;
   kills: number;
@@ -32,19 +33,6 @@ interface LeaderboardModalProps {
   outfitId: OutfitId;
   onClose: () => void;
   onGoLobby?: () => void;
-}
-
-const NAME_STORAGE_KEY = 'stokstaart_leaderboard_name_v1';
-
-function readSavedName(user: User | null): string {
-  try {
-    const saved = localStorage.getItem(NAME_STORAGE_KEY);
-    if (saved && saved.trim().length >= 2) return saved.trim().slice(0, 24);
-  } catch {
-    // ignore storage errors
-  }
-  if (user?.displayName) return sanitizeDisplayName(user.displayName);
-  return 'Stokstaart';
 }
 
 function formatErrorMessage(err: unknown): { text: string; isQuota: boolean } {
@@ -71,6 +59,7 @@ function formatErrorMessage(err: unknown): { text: string; isQuota: boolean } {
 }
 
 export function LeaderboardModal({
+  playerName,
   bestScore,
   highestLevel,
   kills,
@@ -82,6 +71,7 @@ export function LeaderboardModal({
   onClose,
   onGoLobby,
 }: LeaderboardModalProps) {
+  const fixedName = sanitizeDisplayName(playerName);
   const [tab, setTab] = useState<LeaderboardTab>(initialTab);
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -89,16 +79,12 @@ export function LeaderboardModal({
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
-  const [nameInput, setNameInput] = useState<string>(() => readSavedName(auth.currentUser));
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<{ text: string; isQuota: boolean } | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
-      if (u) {
-        setNameInput((prev) => (prev === 'Stokstaart' ? readSavedName(u) : prev));
-      }
     });
     return () => unsub();
   }, []);
@@ -134,7 +120,6 @@ export function LeaderboardModal({
     try {
       const signedIn = await signInForLeaderboard();
       setUser(signedIn);
-      setNameInput(readSavedName(signedIn));
       setNotice('Ingelogd! Plaats nu jouw record in de ranglijst.');
     } catch (err) {
       setErrorMsg(formatErrorMessage(err));
@@ -156,13 +141,7 @@ export function LeaderboardModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    const cleanName = sanitizeDisplayName(nameInput);
-    setNameInput(cleanName);
-    try {
-      localStorage.setItem(NAME_STORAGE_KEY, cleanName);
-    } catch {
-      // ignore storage errors
-    }
+    const cleanName = fixedName;
 
     setSubmitting(true);
     setErrorMsg(null);
@@ -368,15 +347,13 @@ export function LeaderboardModal({
                   </button>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={nameInput}
-                    maxLength={24}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    placeholder="Jouw spelersnaam"
-                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#3A2314] border border-[#FFF8EB]/20 text-[#FFF8EB] text-sm placeholder:text-[#FFF8EB]/40 focus:outline-none focus:border-[#FFE14D]"
-                  />
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#3A2314] border border-[#FFF8EB]/15 text-[#FFF8EB] text-sm font-bold flex items-center justify-between gap-2">
+                    <span className="truncate">{fixedName}</span>
+                    <span className="text-[10px] font-medium text-[#FFF8EB]/55 shrink-0">
+                      Vaste naam
+                    </span>
+                  </div>
                   <button
                     type="submit"
                     disabled={submitting}

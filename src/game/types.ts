@@ -382,7 +382,27 @@ export type AvatarIconId =
   | 'dragon'
   | 'trident'
   | 'trophy'
-  | 'diamond';
+  | 'diamond'
+  // Animal hero portraits
+  | 'jaguar_badge'
+  | 'fennec_badge'
+  | 'polar_badge'
+  | 'eagle_badge'
+  | 'croc_badge'
+  | 'komodo_badge'
+  | 'turtle_badge'
+  | 'panda_badge'
+  | 'wolf_badge'
+  | 'lynx_badge'
+  | 'griffin_badge'
+  | 'panther_badge'
+  // Epic emblems
+  | 'viking_helm'
+  | 'samurai_helm'
+  | 'golden_mask'
+  | 'ice_crown'
+  | 'meteor'
+  | 'galaxy_orb';
 
 export interface ProfileIconDef {
   id: AvatarIconId;
@@ -451,6 +471,7 @@ export interface PlayerProgress {
   profileIcon?: AvatarIconId;
   profileTitle?: string;
   displayName?: string;
+  nameChosen?: boolean;
   lastCheckpointLevel?: number;
   bestSurvivalSeconds?: number;
 }

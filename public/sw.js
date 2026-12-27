@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dierenwacht-v1';
+const CACHE_NAME = 'dierenwacht-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -27,16 +27,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-first so updated game code/assets always load immediately; cache only for offline use
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
+    fetch(req)
+      .then((res) => {
         if (res && res.ok && res.type === 'basic') {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }
         return res;
-      });
-    })
+      })
+      .catch(() => caches.match(req))
   );
 });

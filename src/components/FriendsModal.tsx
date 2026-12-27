@@ -6,6 +6,7 @@ import {
   Copy,
   Home,
   LogIn,
+  RefreshCw,
   Search,
   Swords,
   Trash2,
@@ -20,6 +21,7 @@ import {
   deriveFriendCode,
   fetchFriendRequests,
   fetchPublicProfiles,
+  formatSocialError,
   FriendRequestDoc,
   PublicProfile,
   removeFriendRequest,
@@ -85,8 +87,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       ]);
       setRequests(reqs);
       setProfiles(profs);
-    } catch {
-      setError('Kon vriendenlijst nu niet laden.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon vriendenlijst nu niet laden.'));
     } finally {
       setLoading(false);
     }
@@ -138,7 +140,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       setNotice(`Vriendschapsverzoek gestuurd naar ${target.displayName}!`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verzoek versturen mislukt.');
+      setError(formatSocialError(err, 'Verzoek versturen mislukt.'));
     }
   };
 
@@ -154,28 +156,30 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
       setNotice(`Verzoek gestuurd naar ${target.displayName} (#${target.friendCode})!`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kon vriendcode niet toevoegen.');
+      setError(formatSocialError(err, 'Kon vriendcode niet toevoegen.'));
     } finally {
       setAddingCode(false);
     }
   };
 
   const handleAccept = async (reqId: string) => {
+    setError(null);
     try {
       await acceptFriendRequest(reqId);
       setNotice('Vriend toegevoegd!');
       await load();
-    } catch {
-      setError('Kon verzoek niet accepteren.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon verzoek niet accepteren.'));
     }
   };
 
   const handleRemove = async (reqId: string) => {
+    setError(null);
     try {
       await removeFriendRequest(reqId);
       await load();
-    } catch {
-      setError('Kon vriend niet verwijderen.');
+    } catch (err) {
+      setError(formatSocialError(err, 'Kon vriend niet verwijderen.'));
     }
   };
 
@@ -196,6 +200,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={load}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/30 bg-[#1a2430] px-2.5 py-2 text-xs font-black text-sky-100 hover:bg-[#233344] cursor-pointer disabled:opacity-50"
+              aria-label="Ververs vriendenlijst"
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Ververs
+            </button>
             <button
               type="button"
               onClick={onGoLobby ?? onClose}

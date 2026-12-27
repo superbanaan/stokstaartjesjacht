@@ -14,6 +14,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { ReviewModal } from './components/ReviewModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleOverlay } from './components/TitleOverlay';
+import { WelcomeNameModal } from './components/WelcomeNameModal';
 import { auth, testConnection } from './firebase/config';
 import { signInForLeaderboard, signOutLeaderboard } from './firebase/leaderboard';
 import {
@@ -114,9 +115,14 @@ function readInitialProgress(): PlayerProgress {
       reflexLevel: typeof parsed.reflexLevel === 'number' ? Math.max(0, Math.min(3, parsed.reflexLevel)) : 0,
       regenLevel: typeof parsed.regenLevel === 'number' ? Math.max(0, Math.min(2, parsed.regenLevel)) : 0,
       heroUpgrades: parsed.heroUpgrades && typeof parsed.heroUpgrades === 'object' ? parsed.heroUpgrades : {},
-      profileIcon: parsed.profileIcon ?? 'meerkat',
+      profileIcon: parsed.profileIcon ?? 'hoodie_meerkat',
       profileTitle: typeof parsed.profileTitle === 'string' ? parsed.profileTitle : 'scout',
-      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'Stokstaart',
+      displayName: typeof parsed.displayName === 'string' && parsed.displayName.trim().length >= 2 ? parsed.displayName.trim().slice(0, 24) : 'Stokstaart',
+      nameChosen:
+        parsed.nameChosen === true ||
+        (typeof parsed.displayName === 'string' &&
+          parsed.displayName.trim().length >= 2 &&
+          parsed.displayName.trim() !== 'Stokstaart'),
     };
   } catch {
     return base;
@@ -340,22 +346,19 @@ export default function App() {
     return () => unsub();
   }, [authUser]);
 
-  // Sync public profile (zero PII) when signed in and profile data changes
+  // Sync public profile (zero PII) immediately when signed in or profile data changes
   useEffect(() => {
     if (!authUser) return;
-    const t = setTimeout(() => {
-      void syncPublicProfile({
-        displayName: progress.displayName || authUser.displayName?.slice(0, 24) || 'Stokstaart',
-        iconId: (progress.profileIcon || 'meerkat') as AvatarIconId,
-        titleId: progress.profileTitle || 'scout',
-        heroId: progress.equippedHero,
-        outfitId: progress.equippedOutfit,
-        highestLevel: progress.highestLevel,
-        highScore: progress.highScore,
-        clubId: activeClub?.id ?? '',
-      }).catch(() => {});
-    }, 600);
-    return () => clearTimeout(t);
+    void syncPublicProfile({
+      displayName: progress.displayName || authUser.displayName?.slice(0, 24) || 'Stokstaart',
+      iconId: (progress.profileIcon || 'hoodie_meerkat') as AvatarIconId,
+      titleId: progress.profileTitle || 'scout',
+      heroId: progress.equippedHero,
+      outfitId: progress.equippedOutfit,
+      highestLevel: progress.highestLevel,
+      highScore: progress.highScore,
+      clubId: activeClub?.id ?? '',
+    }).catch(() => {});
   }, [
     authUser,
     progress.displayName,
@@ -943,7 +946,25 @@ export default function App() {
   const handleSaveProfile = useCallback(
     (patch: { displayName: string; profileIcon: AvatarIconId; profileTitle: string }) => {
       const curr = progressRef.current;
-      commitProgress({ ...curr, ...patch });
+      try {
+        localStorage.setItem('stokstaart_leaderboard_name_v1', patch.displayName);
+      } catch {
+        // ignore storage errors
+      }
+      commitProgress({ ...curr, ...patch, nameChosen: true });
+    },
+    [commitProgress]
+  );
+
+  const handleConfirmFirstName = useCallback(
+    (displayName: string) => {
+      const curr = progressRef.current;
+      try {
+        localStorage.setItem('stokstaart_leaderboard_name_v1', displayName);
+      } catch {
+        // ignore storage errors
+      }
+      commitProgress({ ...curr, displayName, nameChosen: true });
     },
     [commitProgress]
   );
@@ -1411,6 +1432,7 @@ export default function App() {
 
       {leaderboardOpen && (
         <LeaderboardModal
+          playerName={progress.displayName || 'Stokstaart'}
           bestScore={Math.max(progress.highScore, hud.score)}
           highestLevel={progress.highestLevel}
           kills={hud.kills}
@@ -1490,6 +1512,12 @@ export default function App() {
         onSignIn={handleSignIn}
         onClose={() => setReviewOpen(false)}
         onGoLobby={handleReturnTitle}
+      />
+
+      <WelcomeNameModal
+        open={!progress.nameChosen}
+        initialName={progress.displayName}
+        onConfirm={handleConfirmFirstName}
       />
 
       {showTouchControls && gameState === 'PLAYING' && !shopOpen && !audioOpen && !leaderboardOpen && (

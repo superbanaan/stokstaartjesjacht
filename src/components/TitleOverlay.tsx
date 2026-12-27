@@ -484,7 +484,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       </header>
 
       {/* ==================== CENTER UNOBSTRUCTED 3D STAGE ==================== */}
-      <div className="relative flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center">
+      <div className="relative flex-1 min-w-0 min-h-0 flex flex-col items-center justify-end overflow-hidden">
         {/* Subtle hero / biome label */}
         <div className="pointer-events-none absolute top-2 md:top-5 inset-x-0 flex flex-col items-center z-10 px-4">
           <div className="flex items-center gap-2 text-xs sm:text-sm font-black tracking-wide text-amber-100 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
@@ -501,18 +501,20 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           )}
         </div>
 
-        {/* Interactive Three.js 3D Character (face fully visible!) */}
-        <Hero3DCanvas
-          heroId={equippedHero}
-          outfitId={shownOutfit}
-          mapId={selectedMap.id}
-          emote={emote}
-          onEmoteDone={() => setEmote('idle')}
-          className="w-full h-full max-w-2xl"
-        />
+        {/* Interactive Three.js 3D Character (face fully visible, layout-isolated!) */}
+        <div className="absolute inset-0 flex items-center justify-center overflow-hidden [contain:layout_size]">
+          <Hero3DCanvas
+            heroId={equippedHero}
+            outfitId={shownOutfit}
+            mapId={selectedMap.id}
+            emote={emote}
+            onEmoteDone={() => setEmote('idle')}
+            className="w-full h-full max-w-2xl"
+          />
+        </div>
 
         {/* Compact Emote & Outfit Controls directly under feet */}
-        <div className="relative z-20 -mt-2 md:-mt-6 mb-2 md:mb-4 flex flex-wrap items-center justify-center gap-1.5 px-3">
+        <div className="relative z-20 mb-2 md:mb-5 flex flex-wrap items-center justify-center gap-1.5 px-3">
           <button
             type="button"
             onClick={() => triggerEmote('wave')}

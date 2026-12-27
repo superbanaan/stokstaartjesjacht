@@ -118,7 +118,25 @@ service cloud.firestore {
         'dragon',
         'trident',
         'trophy',
-        'diamond'
+        'diamond',
+        'jaguar_badge',
+        'fennec_badge',
+        'polar_badge',
+        'eagle_badge',
+        'croc_badge',
+        'komodo_badge',
+        'turtle_badge',
+        'panda_badge',
+        'wolf_badge',
+        'lynx_badge',
+        'griffin_badge',
+        'panther_badge',
+        'viking_helm',
+        'samurai_helm',
+        'golden_mask',
+        'ice_crown',
+        'meteor',
+        'galaxy_orb'
       ];
     }
 
@@ -340,6 +358,8 @@ service cloud.firestore {
       allow get: if isValidId(uid);
       allow list: if resource.data.highestLevel >= 1
         && request.query.limit <= 50;
+      allow list: if resource.data.friendCode != ''
+        && request.query.limit <= 10;
 
       allow create: if isVerifiedUser()
         && isValidId(uid)
@@ -599,7 +619,7 @@ service cloud.firestore {
     match /showdownRooms/{roomId} {
       allow get: if isVerifiedUser()
         && isValidId(roomId)
-        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
+        && (resource == null || existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
 
       allow list: if isVerifiedUser()
         && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid)
@@ -939,7 +959,7 @@ service cloud.firestore {
     match /friendRequests/{reqId} {
       allow get: if isVerifiedUser()
         && isValidId(reqId)
-        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+        && (resource == null || existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
 
       allow list: if isVerifiedUser()
         && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid)

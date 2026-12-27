@@ -28,6 +28,8 @@ interface HeroPalette {
   isBird?: boolean;
   isReptile?: boolean;
   hasShell?: boolean;
+  iris?: number;
+  hasWhiskers?: boolean;
 }
 
 const HERO_PALETTES: Record<HeroId, HeroPalette> = {
@@ -42,6 +44,8 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [0.95, 0.72, 0.55],
     snoutLen: 1.0,
     bodyScale: [1, 1, 1],
+    iris: 0x7a481e,
+    hasWhiskers: true,
   },
   jaguar: {
     fur: 0xd99b38,
@@ -54,6 +58,8 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [0.92, 0.85, 0.5],
     snoutLen: 0.9,
     bodyScale: [1.12, 1.02, 1.06],
+    iris: 0x8cc63f,
+    hasWhiskers: true,
   },
   fennec: {
     fur: 0xe6be8a,
@@ -66,6 +72,8 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [1.15, 2.3, 0.45],
     snoutLen: 1.15,
     bodyScale: [0.92, 0.96, 0.92],
+    iris: 0x5c3618,
+    hasWhiskers: true,
   },
   polar_bear: {
     fur: 0xedf2f7,
@@ -78,6 +86,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [1.05, 0.95, 0.65],
     snoutLen: 1.05,
     bodyScale: [1.26, 1.1, 1.2],
+    iris: 0x4a5568,
   },
   eagle: {
     fur: 0x5c3e26,
@@ -91,6 +100,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     snoutLen: 1.25,
     bodyScale: [1.08, 1.04, 1.02],
     isBird: true,
+    iris: 0xf5b342,
   },
   crocodile: {
     fur: 0x4f7841,
@@ -104,6 +114,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     snoutLen: 1.55,
     bodyScale: [1.18, 1.0, 1.12],
     isReptile: true,
+    iris: 0xd4e82e,
   },
   komodo: {
     fur: 0x625a4c,
@@ -117,6 +128,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     snoutLen: 1.4,
     bodyScale: [1.18, 1.0, 1.14],
     isReptile: true,
+    iris: 0xf57c20,
   },
   sea_turtle: {
     fur: 0x3f8f82,
@@ -130,6 +142,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     snoutLen: 0.72,
     bodyScale: [1.22, 0.96, 1.24],
     hasShell: true,
+    iris: 0x2d7d6e,
   },
   panda: {
     fur: 0xf4f4f2,
@@ -142,6 +155,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [1.15, 1.08, 0.6],
     snoutLen: 0.85,
     bodyScale: [1.26, 1.08, 1.22],
+    iris: 0x3d2f23,
   },
   night_wolf: {
     fur: 0x475066,
@@ -154,6 +168,8 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [0.95, 1.6, 0.5],
     snoutLen: 1.25,
     bodyScale: [1.08, 1.05, 1.04],
+    iris: 0x60a5fa,
+    hasWhiskers: true,
   },
   crystal_lynx: {
     fur: 0x8cc8db,
@@ -166,6 +182,8 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [0.85, 1.75, 0.45],
     snoutLen: 0.9,
     bodyScale: [1.06, 1.04, 1.02],
+    iris: 0x38bdf8,
+    hasWhiskers: true,
   },
   sky_griffin: {
     fur: 0xdbeafe,
@@ -179,6 +197,7 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     snoutLen: 1.2,
     bodyScale: [1.14, 1.08, 1.08],
     isBird: true,
+    iris: 0xfbbf24,
   },
   eclipse_panther: {
     fur: 0x261d3a,
@@ -191,6 +210,8 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     earScale: [0.95, 1.15, 0.48],
     snoutLen: 0.96,
     bodyScale: [1.12, 1.06, 1.05],
+    iris: 0xe879f9,
+    hasWhiskers: true,
   },
 };
 
@@ -243,7 +264,67 @@ function createFleeceTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createFurTexture(baseHex: number, stripeHex: number): THREE.CanvasTexture {
+function createSurfaceBumpTexture(kind: 'fur' | 'scales' | 'feathers' | 'fleece'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+
+  if (kind === 'scales') {
+    for (let row = 0; row < 16; row++) {
+      const y = row * 16;
+      const offset = (row % 2) * 10;
+      for (let col = -1; col < 14; col++) {
+        const x = col * 20 + offset;
+        const g = ctx.createRadialGradient(x + 10, y + 6, 1, x + 10, y + 8, 10);
+        g.addColorStop(0, '#d8d8d8');
+        g.addColorStop(0.7, '#999999');
+        g.addColorStop(1, '#323232');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x + 10, y + 8, 10, 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 'feathers') {
+    for (let row = 0; row < 14; row++) {
+      const y = row * 19;
+      const offset = (row % 2) * 14;
+      for (let col = -1; col < 11; col++) {
+        const x = col * 28 + offset;
+        const g = ctx.createLinearGradient(x, y, x, y + 20);
+        g.addColorStop(0, '#dcdcdc');
+        g.addColorStop(1, '#3a3a3a');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x + 14, y + 10, 14, 12, 0, 0, Math.PI);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 'fleece') {
+    for (let i = 0; i < 4800; i++) {
+      const v = 90 + Math.floor(Math.random() * 90);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+  } else {
+    for (let i = 0; i < 3800; i++) {
+      const v = 70 + Math.floor(Math.random() * 130);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.4, 6 + Math.random() * 6);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(kind === 'fleece' ? 2.0 : 1.4, kind === 'fleece' ? 2.0 : 1.4);
+  return tex;
+}
+
+function createFurTexture(baseHex: number, stripeHex: number, heroId: HeroId): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
@@ -254,22 +335,69 @@ function createFurTexture(baseHex: number, stripeHex: number): THREE.CanvasTextu
 
   const sCol = new THREE.Color(stripeHex);
   const darkHex = `#${sCol.getHexString()}`;
-  // Soft organic dorsal bands
-  ctx.globalAlpha = 0.22;
-  ctx.fillStyle = darkHex;
-  for (let y = 34; y < 230; y += 44) {
-    ctx.beginPath();
-    ctx.ellipse(128, y, 120, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
+
+  if (heroId === 'jaguar') {
+    ctx.globalAlpha = 0.72;
+    for (let i = 0; i < 28; i++) {
+      const rx = 18 + Math.random() * 220;
+      const ry = 18 + Math.random() * 220;
+      const r = 9 + Math.random() * 6;
+      ctx.fillStyle = '#8e5a16';
+      ctx.beginPath();
+      ctx.arc(rx, ry, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = darkHex;
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(rx, ry, r + 1.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  } else if (heroId === 'eagle' || heroId === 'sky_griffin') {
+    ctx.globalAlpha = 0.28;
+    for (let row = 0; row < 12; row++) {
+      const y = row * 22;
+      const offset = (row % 2) * 14;
+      for (let colI = -1; colI < 10; colI++) {
+        ctx.fillStyle = (row + colI) % 2 === 0 ? darkHex : '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(colI * 28 + offset + 14, y + 10, 14, 10, 0, 0, Math.PI);
+        ctx.fill();
+      }
+    }
+  } else if (heroId === 'crocodile' || heroId === 'komodo' || heroId === 'sea_turtle') {
+    ctx.globalAlpha = 0.3;
+    for (let row = 0; row < 14; row++) {
+      const y = row * 19;
+      const offset = (row % 2) * 11;
+      for (let colI = -1; colI < 13; colI++) {
+        ctx.strokeStyle = darkHex;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(colI * 22 + offset + 11, y + 9, 10.5, 8.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  } else {
+    // Soft organic dorsal bands
+    ctx.globalAlpha = 0.26;
+    ctx.fillStyle = darkHex;
+    for (let y = 28; y < 235; y += 38) {
+      ctx.beginPath();
+      ctx.ellipse(128, y, 124, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  // Fine directional fur strokes
-  ctx.globalAlpha = 0.16;
-  for (let i = 0; i < 2400; i++) {
+
+  // Fine directional fur / micro-grain strokes
+  ctx.globalAlpha = 0.18;
+  for (let i = 0; i < 3200; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
     const light = Math.random() > 0.45;
     ctx.fillStyle = light ? '#ffffff' : darkHex;
-    ctx.fillRect(x, y, 1.2, 5 + Math.random() * 4);
+    ctx.fillRect(x, y, 1.1, 5 + Math.random() * 6);
   }
   ctx.globalAlpha = 1;
   const tex = new THREE.CanvasTexture(c);
@@ -312,6 +440,95 @@ function createStonePedestalTexture(topHex: number, rimHex: number): THREE.Canva
   return tex;
 }
 
+function createTaperedTubeGeometry(
+  curve: THREE.CatmullRomCurve3,
+  tubularSegments: number,
+  radialSegments: number,
+  radiusStart: number,
+  radiusEnd: number,
+  bulge = 0
+): THREE.BufferGeometry {
+  const frames = curve.computeFrenetFrames(tubularSegments, false);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const b = new THREE.Vector3();
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    curve.getPointAt(t, p);
+    n.copy(frames.normals[i]);
+    b.copy(frames.binormals[i]);
+    const r = radiusStart + (radiusEnd - radiusStart) * t + Math.sin(t * Math.PI) * bulge;
+    for (let j = 0; j <= radialSegments; j++) {
+      const v = (j / radialSegments) * Math.PI * 2;
+      const sin = Math.sin(v);
+      const cos = -Math.cos(v);
+      const vx = p.x + r * (cos * n.x + sin * b.x);
+      const vy = p.y + r * (cos * n.y + sin * b.y);
+      const vz = p.z + r * (cos * n.z + sin * b.z);
+      positions.push(vx, vy, vz);
+      uvs.push(j / radialSegments, t);
+    }
+  }
+
+  const row = radialSegments + 1;
+  for (let i = 1; i <= tubularSegments; i++) {
+    for (let j = 1; j <= radialSegments; j++) {
+      const a = row * (i - 1) + (j - 1);
+      const c = row * i + (j - 1);
+      const d = row * i + j;
+      const e = row * (i - 1) + j;
+      indices.push(a, c, e);
+      indices.push(c, d, e);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createRoundedTrapezoidGeometry(
+  topWidth: number,
+  bottomWidth: number,
+  height: number,
+  radius: number,
+  depth: number,
+  bevelSize = 0.018
+): THREE.ExtrudeGeometry {
+  const hwT = topWidth * 0.5;
+  const hwB = bottomWidth * 0.5;
+  const hh = height * 0.5;
+  const r = Math.min(radius, hwT * 0.45, hh * 0.45);
+  const shape = new THREE.Shape();
+  shape.moveTo(-hwB + r, -hh);
+  shape.lineTo(hwB - r, -hh);
+  shape.quadraticCurveTo(hwB, -hh, hwB, -hh + r);
+  shape.lineTo(hwT, hh - r);
+  shape.quadraticCurveTo(hwT, hh, hwT - r, hh);
+  shape.lineTo(-hwT + r, hh);
+  shape.quadraticCurveTo(-hwT, hh, -hwT, hh - r);
+  shape.lineTo(-hwB, -hh + r);
+  shape.quadraticCurveTo(-hwB, -hh, -hwB + r, -hh);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevelSize,
+    bevelSize,
+    bevelSegments: 3,
+    curveSegments: 8,
+  });
+  geo.center();
+  return geo;
+}
+
 function disposeObject(root: THREE.Object3D): void {
   const seenGeom = new Set<THREE.BufferGeometry>();
   const seenMat = new Set<THREE.Material>();
@@ -327,6 +544,7 @@ function disposeObject(root: THREE.Object3D): void {
       seenMat.add(m);
       const std = m as THREE.MeshStandardMaterial;
       if (std.map) std.map.dispose();
+      if (std.bumpMap) std.bumpMap.dispose();
       m.dispose();
     }
   });
@@ -383,6 +601,8 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.inset = '0';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.touchAction = 'none';
@@ -427,9 +647,14 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
     rim.position.set(-3.4, 2.8, -3.2);
     scene.add(rim);
 
-    const fill = new THREE.DirectionalLight(0x9bd2ff, 0.65);
+    const fill = new THREE.DirectionalLight(0x9bd2ff, 0.7);
     fill.position.set(-2.6, 1.6, 3.0);
     scene.add(fill);
+
+    // Soft warm ground bounce light sculpting chin, snout, and chest
+    const bounce = new THREE.PointLight(0xffbe7a, 1.15, 4.4, 1.6);
+    bounce.position.set(0, 0.28, 1.38);
+    scene.add(bounce);
 
     // Stage pedestal group
     const stageGroup = new THREE.Group();
@@ -524,6 +749,10 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       tailTip: THREE.Group;
       leftLid: THREE.Mesh;
       rightLid: THREE.Mesh;
+      leftEar?: THREE.Group;
+      rightEar?: THREE.Group;
+      leftWing?: THREE.Group;
+      rightWing?: THREE.Group;
       leftString?: THREE.Group;
       rightString?: THREE.Group;
       cape?: THREE.Mesh;
@@ -545,6 +774,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       glowRingMat.color.setHex(theme.glow);
       moteMat.color.setHex(theme.particle);
       rim.color.setHex(theme.glow);
+      bounce.color.setHex(theme.particle);
     };
 
     const buildHeroModel = (hId: HeroId, oId: OutfitId) => {
@@ -569,43 +799,70 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       const bellyColor = isGolden ? 0xffe99a : isStarKing ? 0x7c8cf8 : oId === 'street_hoodie' ? 0xf2c99e : oId === 'frost_viking' ? 0xdcebf7 : oId === 'reef_pirate' ? 0x7dc4cf : oId === 'sky_armor' ? 0xe0f2fe : oId === 'bamboo_monk' ? 0xefdc9e : oId === 'jungle_crown' ? 0xa3d977 : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
       const darkColor = isGolden ? 0xa37112 : isStarKing ? 0x0d1029 : oId === 'frost_viking' ? 0x274059 : oId === 'reef_pirate' ? 0x143342 : oId === 'sky_armor' ? 0x355070 : oId === 'bamboo_monk' ? 0x5c441c : oId === 'jungle_crown' ? 0x1c3d1e : isShadow ? 0x10081c : isEmerald ? 0x104d34 : pal.dark;
 
-      const furTex = createFurTexture(furColor, darkColor);
+      const surfKind: 'fur' | 'scales' | 'feathers' =
+        pal.isBird ? 'feathers' : pal.isReptile || pal.hasShell ? 'scales' : 'fur';
+      const furTex = createFurTexture(furColor, darkColor, hId);
       furTex.anisotropy = maxAniso;
-      const furMat = new THREE.MeshStandardMaterial({
+      const furBump = createSurfaceBumpTexture(surfKind);
+      furBump.anisotropy = maxAniso;
+      const isGlossySkin = isGolden || isStarKing || oId === 'sky_armor' || pal.isReptile || pal.hasShell;
+      const furMat = new THREE.MeshPhysicalMaterial({
         map: furTex,
-        roughness: isGolden || isStarKing || oId === 'sky_armor' ? 0.26 : 0.78,
+        bumpMap: furBump,
+        bumpScale: surfKind === 'scales' ? 0.055 : 0.032,
+        roughness: isGolden || isStarKing || oId === 'sky_armor' ? 0.25 : pal.isReptile ? 0.56 : 0.82,
         metalness: isGolden || isStarKing || oId === 'sky_armor' ? 0.72 : 0.04,
+        sheen: surfKind === 'fur' && !isGlossySkin ? 0.48 : 0.12,
+        sheenRoughness: 0.65,
+        sheenColor: new THREE.Color(bellyColor),
+        clearcoat: pal.isReptile || pal.hasShell ? 0.55 : 0,
+        clearcoatRoughness: 0.28,
         emissive: isShadow ? 0x2f1557 : oId === 'neon_glow' ? 0x052e38 : oId === 'sky_armor' ? 0x1d4ed8 : isEmerald ? 0x0b4a30 : isLava ? 0x3b0f05 : isStarKing ? 0x312e81 : 0x000000,
         emissiveIntensity: isShadow || oId === 'neon_glow' || oId === 'sky_armor' || isEmerald || isLava || isStarKing ? 0.52 : 0,
       });
 
-      const bellyMat = new THREE.MeshStandardMaterial({
+      const bellyMat = new THREE.MeshPhysicalMaterial({
         color: bellyColor,
-        roughness: isGolden ? 0.3 : 0.85,
+        roughness: isGolden ? 0.3 : 0.88,
         metalness: isGolden ? 0.6 : 0.02,
+        sheen: 0.42,
+        sheenRoughness: 0.72,
       });
-      const darkMat = new THREE.MeshStandardMaterial({
+      const darkMat = new THREE.MeshPhysicalMaterial({
         color: darkColor,
-        roughness: 0.72,
+        roughness: pal.isReptile ? 0.52 : 0.74,
         metalness: 0.08,
+        sheen: pal.isReptile ? 0.1 : 0.35,
       });
-      const noseMat = new THREE.MeshStandardMaterial({
+      const noseMat = new THREE.MeshPhysicalMaterial({
         color: pal.nose,
-        roughness: 0.22,
-        metalness: 0.2,
+        roughness: 0.16,
+        metalness: 0.15,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
       });
       const eyeRingMat = new THREE.MeshStandardMaterial({
         color: pal.eyeRing,
-        roughness: 0.72,
+        roughness: 0.78,
       });
-      const eyeMat = new THREE.MeshStandardMaterial({
-        color: isNeon ? 0x40f2ff : isLava ? 0xffa033 : 0x0e0c0a,
-        roughness: 0.08,
-        metalness: 0.25,
+      const irisColor = isNeon ? 0x40f2ff : isLava ? 0xff7b29 : pal.iris ?? 0x7a481e;
+      const irisMat = new THREE.MeshPhysicalMaterial({
+        color: irisColor,
+        roughness: 0.14,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
         emissive: isNeon ? 0x00d9ff : isLava ? 0xff5a1f : 0x000000,
-        emissiveIntensity: isNeon || isLava ? 0.85 : 0,
+        emissiveIntensity: isNeon || isLava ? 0.7 : 0,
+      });
+      const pupilMat = new THREE.MeshPhysicalMaterial({
+        color: 0x070606,
+        roughness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
       });
       const highlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const whiskerMat = new THREE.MeshStandardMaterial({ color: 0xf4eee6, roughness: 0.5 });
 
       const body = new THREE.Group();
       body.scale.set(pal.bodyScale[0], pal.bodyScale[1], pal.bodyScale[2]);
@@ -622,23 +879,76 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         return m;
       };
 
-      // Legs + paws standing squarely on y=0
+      // Legs + paws (or athletic sneakers when wearing a hoodie!) standing squarely on y=0
+      const shoeSoleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.62 });
+      const shoeAccentMat = new THREE.MeshStandardMaterial({
+        color: isCyberHoodie ? 0x22d3ee : 0xff6b1a,
+        roughness: isCyberHoodie ? 0.3 : 0.56,
+        emissive: isCyberHoodie ? 0x0891b2 : 0x000000,
+        emissiveIntensity: isCyberHoodie ? 0.5 : 0,
+      });
+      const hoodiePantMat = new THREE.MeshPhysicalMaterial({
+        color: isCyberHoodie ? 0x334155 : 0x475569,
+        roughness: 0.88,
+        sheen: 0.45,
+        sheenColor: new THREE.Color(0x94a3b8),
+      });
+
       const makeLeg = (side: number) => {
         const g = new THREE.Group();
-        g.position.set(side * 0.22, 0.42, 0.04);
-        const thigh = makeMesh(new THREE.CapsuleGeometry(0.115, 0.16, 6, 12), furMat);
-        thigh.position.y = -0.14;
+        g.position.set(side * 0.165, 0.44, 0.03);
+        const legCurvePts = [
+          new THREE.Vector2(0.001, -0.34),
+          new THREE.Vector2(0.076, -0.32),
+          new THREE.Vector2(0.086, -0.18),
+          new THREE.Vector2(0.104, -0.02),
+          new THREE.Vector2(0.092, 0.08),
+          new THREE.Vector2(0.001, 0.1),
+        ];
+        const thigh = makeMesh(new THREE.LatheGeometry(legCurvePts, 16), isHoodie ? hoodiePantMat : furMat);
         g.add(thigh);
-        const foot = makeMesh(new THREE.SphereGeometry(0.135, 14, 12), darkMat);
-        foot.scale.set(0.92, 0.56, 1.45);
-        foot.position.set(0, -0.34, 0.09);
-        g.add(foot);
-        // Tiny claws
-        for (let c = -1; c <= 1; c++) {
-          const claw = makeMesh(new THREE.ConeGeometry(0.022, 0.075, 6), noseMat);
-          claw.rotation.x = Math.PI * 0.45;
-          claw.position.set(c * 0.055, -0.37, 0.25);
-          g.add(claw);
+
+        if (isHoodie) {
+          // Jogger ankle cuff + rounded sneaker with white sole rim & orange stripe
+          const ankleCuff = makeMesh(new THREE.CylinderGeometry(0.08, 0.074, 0.075, 16), shoeAccentMat);
+          ankleCuff.position.set(0, -0.285, 0.005);
+          g.add(ankleCuff);
+
+          const sneakerUpper = makeMesh(new THREE.SphereGeometry(0.108, 16, 12), darkMat);
+          sneakerUpper.scale.set(0.92, 0.62, 1.52);
+          sneakerUpper.position.set(0, -0.355, 0.09);
+          g.add(sneakerUpper);
+
+          const toeCap = makeMesh(new THREE.SphereGeometry(0.084, 14, 10), shoeAccentMat);
+          toeCap.scale.set(0.98, 0.56, 1.05);
+          toeCap.position.set(0, -0.365, 0.172);
+          g.add(toeCap);
+
+          const sole = makeMesh(new THREE.CylinderGeometry(0.104, 0.11, 0.046, 18), shoeSoleMat);
+          sole.scale.set(0.95, 1, 1.56);
+          sole.position.set(0, -0.405, 0.09);
+          g.add(sole);
+
+          const stripe = makeMesh(new THREE.BoxGeometry(0.12, 0.022, 0.06), shoeSoleMat, false);
+          stripe.position.set(0, -0.31, 0.118);
+          stripe.rotation.x = 0.45;
+          g.add(stripe);
+        } else {
+          // Sculpted animal ankle & cushioned paw with 3 curved claws
+          const foot = makeMesh(new THREE.SphereGeometry(0.115, 16, 12), darkMat);
+          foot.scale.set(0.92, 0.56, 1.48);
+          foot.position.set(0, -0.365, 0.09);
+          g.add(foot);
+          for (let c = -1; c <= 1; c++) {
+            const toe = makeMesh(new THREE.SphereGeometry(0.036, 10, 8), darkMat);
+            toe.scale.set(0.88, 0.72, 1.3);
+            toe.position.set(c * 0.048, -0.375, 0.198);
+            g.add(toe);
+            const claw = makeMesh(new THREE.ConeGeometry(0.017, 0.062, 6), noseMat);
+            claw.rotation.x = Math.PI * 0.46;
+            claw.position.set(c * 0.048, -0.39, 0.252);
+            g.add(claw);
+          }
         }
         return g;
       };
@@ -654,134 +964,233 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
 
       const fleeceTex = createFleeceTexture();
       fleeceTex.anisotropy = maxAniso;
-      const hoodieMat = new THREE.MeshStandardMaterial({
+      const fleeceBump = createSurfaceBumpTexture('fleece');
+      fleeceBump.anisotropy = maxAniso;
+      const hoodieMat = new THREE.MeshPhysicalMaterial({
         map: fleeceTex,
-        color: isCyberHoodie ? 0x626b78 : 0x8f959e,
-        roughness: isCyberHoodie ? 0.65 : 0.92,
-        metalness: isCyberHoodie ? 0.22 : 0.03,
+        bumpMap: fleeceBump,
+        bumpScale: 0.026,
+        color: isCyberHoodie ? 0x5c6674 : 0x8f96a0,
+        roughness: isCyberHoodie ? 0.58 : 0.92,
+        metalness: isCyberHoodie ? 0.24 : 0.02,
+        sheen: 0.62,
+        sheenRoughness: 0.7,
+        sheenColor: new THREE.Color(0xdbe4ee),
       });
       const orangeAccentMat = new THREE.MeshStandardMaterial({
         color: isCyberHoodie ? 0x22d3ee : 0xff6b1a,
-        roughness: isCyberHoodie ? 0.3 : 0.58,
-        metalness: isCyberHoodie ? 0.25 : 0.06,
+        roughness: isCyberHoodie ? 0.28 : 0.56,
+        metalness: isCyberHoodie ? 0.28 : 0.06,
         emissive: isCyberHoodie ? 0x0891b2 : 0x000000,
         emissiveIntensity: isCyberHoodie ? 0.65 : 0,
       });
       const metalMat = new THREE.MeshStandardMaterial({
-        color: 0xdce2e8,
-        roughness: 0.24,
-        metalness: 0.85,
+        color: 0xe2e8f0,
+        roughness: 0.22,
+        metalness: 0.88,
+      });
+      const pocketSeamMat = new THREE.MeshStandardMaterial({
+        color: isCyberHoodie ? 0x3f4754 : 0x6b7280,
+        roughness: 0.95,
       });
 
       if (isHoodie) {
-        // Sculpted heather-grey hoodie body
-        const hTorso = makeMesh(new THREE.CapsuleGeometry(0.365, 0.52, 10, 20), hoodieMat);
-        hTorso.scale.set(1.06, 1.0, 0.92);
+        // Slim sculpted hoodie body profile
+        const hoodiePts = [
+          new THREE.Vector2(0.001, -0.44),
+          new THREE.Vector2(0.24, -0.42),
+          new THREE.Vector2(0.285, -0.28),
+          new THREE.Vector2(0.295, -0.05),
+          new THREE.Vector2(0.288, 0.22),
+          new THREE.Vector2(0.252, 0.41),
+          new THREE.Vector2(0.18, 0.48),
+          new THREE.Vector2(0.001, 0.49),
+        ];
+        const hTorso = makeMesh(new THREE.LatheGeometry(hoodiePts, 28), hoodieMat);
+        hTorso.scale.set(1.0, 1.0, 0.85);
         torso.add(hTorso);
 
         // Orange ribbed bottom waistband hem
-        const hem = makeMesh(new THREE.CylinderGeometry(0.365, 0.34, 0.13, 24), orangeAccentMat);
-        hem.scale.set(1.06, 1, 0.92);
-        hem.position.y = -0.39;
+        const hem = makeMesh(new THREE.CylinderGeometry(0.274, 0.254, 0.115, 28), orangeAccentMat);
+        hem.scale.set(1.0, 1, 0.85);
+        hem.position.y = -0.375;
         torso.add(hem);
 
-        // Front kangaroo pocket with subtle raised rim
-        const pocket = makeMesh(new THREE.BoxGeometry(0.46, 0.24, 0.14), hoodieMat);
-        pocket.position.set(0, -0.17, 0.295);
+        // Smooth rounded trapezoidal kangaroo pocket with subtle side openings & stitched trim
+        const pocketGeo = createRoundedTrapezoidGeometry(0.29, 0.36, 0.23, 0.04, 0.052, 0.02);
+        const pocket = makeMesh(pocketGeo, hoodieMat);
+        pocket.position.set(0, -0.175, 0.22);
+        pocket.rotation.x = 0.05;
         torso.add(pocket);
-        const pocketTrim = makeMesh(new THREE.BoxGeometry(0.47, 0.028, 0.15), orangeAccentMat);
-        pocketTrim.position.set(0, -0.055, 0.295);
+
+        const pocketRimGeo = createRoundedTrapezoidGeometry(0.3, 0.31, 0.024, 0.011, 0.038, 0.007);
+        const pocketTrim = makeMesh(pocketRimGeo, orangeAccentMat);
+        pocketTrim.position.set(0, -0.052, 0.228);
         torso.add(pocketTrim);
 
-        // Center silver zipper track
-        const zipper = makeMesh(new THREE.BoxGeometry(0.03, 0.72, 0.035), metalMat);
-        zipper.position.set(0, 0.02, 0.335);
+        for (const ps of [-1, 1]) {
+          const slit = makeMesh(new THREE.CapsuleGeometry(0.012, 0.11, 4, 8), pocketSeamMat, false);
+          slit.position.set(ps * 0.156, -0.145, 0.234);
+          slit.rotation.z = ps * 0.24;
+          torso.add(slit);
+        }
+
+        // Sleek rounded metallic zipper track + beveled pull tab
+        const zipper = makeMesh(new THREE.CapsuleGeometry(0.014, 0.72, 6, 10), metalMat);
+        zipper.position.set(0, 0.04, 0.252);
         torso.add(zipper);
-        const zipPull = makeMesh(new THREE.BoxGeometry(0.048, 0.075, 0.048), orangeAccentMat);
-        zipPull.position.set(0, 0.28, 0.352);
+
+        const zipRing = makeMesh(new THREE.TorusGeometry(0.022, 0.006, 6, 12), metalMat, false);
+        zipRing.position.set(0, 0.31, 0.266);
+        torso.add(zipRing);
+        const zipPullGeo = createRoundedTrapezoidGeometry(0.032, 0.042, 0.068, 0.012, 0.016, 0.005);
+        const zipPull = makeMesh(zipPullGeo, orangeAccentMat);
+        zipPull.position.set(0, 0.265, 0.273);
         torso.add(zipPull);
 
-        // Crisp orange diamond chest emblem (Dierenwacht badge)
-        const emblem = makeMesh(new THREE.OctahedronGeometry(0.072, 0), orangeAccentMat);
-        emblem.scale.set(1, 1, 0.35);
-        emblem.position.set(0.18, 0.18, 0.325);
+        // Crisp beveled Dierenwacht emblem badge on chest
+        const emblem = makeMesh(new THREE.OctahedronGeometry(0.064, 0), orangeAccentMat);
+        emblem.scale.set(1, 1.1, 0.32);
+        emblem.position.set(0.14, 0.18, 0.24);
         torso.add(emblem);
-        const emblemCore = makeMesh(new THREE.SphereGeometry(0.026, 8, 8), highlightMat);
-        emblemCore.position.set(0.18, 0.18, 0.352);
+        const emblemRim = makeMesh(new THREE.TorusGeometry(0.05, 0.008, 6, 4), metalMat, false);
+        emblemRim.position.set(0.14, 0.18, 0.255);
+        torso.add(emblemRim);
+        const emblemCore = makeMesh(new THREE.SphereGeometry(0.019, 10, 8), highlightMat, false);
+        emblemCore.position.set(0.14, 0.18, 0.26);
         torso.add(emblemCore);
 
-        // Soft thick folded collar cowl around neck
-        const collar = makeMesh(new THREE.TorusGeometry(0.32, 0.105, 12, 24), hoodieMat);
-        collar.rotation.x = Math.PI / 2 - 0.14;
-        collar.position.set(0, 0.43, -0.02);
+        // Soft folded collar cowl framing the neck warmly
+        const collar = makeMesh(new THREE.TorusGeometry(0.255, 0.085, 14, 28), hoodieMat);
+        collar.rotation.x = Math.PI / 2 - 0.16;
+        collar.position.set(0, 0.435, -0.02);
         torso.add(collar);
-        const innerCollar = makeMesh(new THREE.TorusGeometry(0.285, 0.048, 10, 22), orangeAccentMat);
-        innerCollar.rotation.x = Math.PI / 2 - 0.14;
-        innerCollar.position.set(0, 0.455, -0.01);
+        const innerCollar = makeMesh(new THREE.TorusGeometry(0.228, 0.036, 10, 24), orangeAccentMat);
+        innerCollar.rotation.x = Math.PI / 2 - 0.16;
+        innerCollar.position.set(0, 0.46, -0.01);
         torso.add(innerCollar);
       } else {
-        // Natural sculpted animal torso
-        const core = makeMesh(new THREE.CapsuleGeometry(0.33, 0.56, 10, 18), furMat);
-        core.scale.set(1.02, 1.0, 0.88);
+        // Slim sculpted athletic animal torso using LatheGeometry
+        const torsoPts = [
+          new THREE.Vector2(0.001, -0.45),
+          new THREE.Vector2(0.175, -0.43),
+          new THREE.Vector2(0.24, -0.26),
+          new THREE.Vector2(0.228, -0.02),
+          new THREE.Vector2(0.262, 0.22),
+          new THREE.Vector2(0.208, 0.41),
+          new THREE.Vector2(0.135, 0.48),
+          new THREE.Vector2(0.001, 0.49),
+        ];
+        const core = makeMesh(new THREE.LatheGeometry(torsoPts, 28), furMat);
+        core.scale.set(1.0, 1.0, 0.82);
         torso.add(core);
-        const belly = makeMesh(new THREE.CapsuleGeometry(0.23, 0.46, 8, 16), bellyMat);
-        belly.scale.set(0.95, 0.96, 0.55);
-        belly.position.set(0, -0.02, 0.19);
+
+        const bellyPts = [
+          new THREE.Vector2(0.001, -0.35),
+          new THREE.Vector2(0.135, -0.32),
+          new THREE.Vector2(0.178, -0.1),
+          new THREE.Vector2(0.172, 0.14),
+          new THREE.Vector2(0.135, 0.31),
+          new THREE.Vector2(0.001, 0.35),
+        ];
+        const belly = makeMesh(new THREE.LatheGeometry(bellyPts, 20), bellyMat);
+        belly.scale.set(0.92, 0.96, 0.48);
+        belly.position.set(0, -0.01, 0.125);
         torso.add(belly);
 
-        // Optional turtle shell on back
+        // Sculpted fluffy chest ruff tufts on mammals
+        if (!pal.isBird && !pal.isReptile && !pal.hasShell) {
+          for (const rf of [-1, 0, 1]) {
+            const tuft = makeMesh(new THREE.SphereGeometry(rf === 0 ? 0.132 : 0.098, 14, 12), bellyMat);
+            tuft.scale.set(1.02, 0.82, 0.5);
+            tuft.position.set(rf * 0.088, 0.27 - Math.abs(rf) * 0.03, 0.175 - Math.abs(rf) * 0.018);
+            torso.add(tuft);
+          }
+        }
+
+        // Raised dorsal scute ridge on reptiles
+        if (pal.isReptile) {
+          for (let i = 0; i < 5; i++) {
+            const ridge = makeMesh(new THREE.ConeGeometry(0.046, 0.125, 5), darkMat);
+            ridge.position.set(0, 0.28 - i * 0.145, -0.205);
+            ridge.rotation.x = -Math.PI * 0.42;
+            torso.add(ridge);
+          }
+        }
+
+        // Optional turtle shell with hexagonal scute ridge detail on back
         if (pal.hasShell) {
-          const shellMat = new THREE.MeshStandardMaterial({
+          const shellMat = new THREE.MeshPhysicalMaterial({
             color: 0x2f5e42,
-            roughness: 0.45,
-            metalness: 0.15,
+            roughness: 0.34,
+            metalness: 0.14,
+            clearcoat: 0.72,
+            clearcoatRoughness: 0.2,
           });
-          const shell = makeMesh(new THREE.SphereGeometry(0.42, 18, 14), shellMat);
-          shell.scale.set(0.95, 1.05, 0.55);
-          shell.position.set(0, 0.04, -0.22);
+          const shell = makeMesh(new THREE.SphereGeometry(0.38, 22, 16), shellMat);
+          shell.scale.set(0.86, 1.02, 0.52);
+          shell.position.set(0, 0.04, -0.18);
           torso.add(shell);
+          const scuteMat = new THREE.MeshStandardMaterial({ color: 0x86c9a8, roughness: 0.42 });
+          const scuteRing = makeMesh(new THREE.TorusGeometry(0.19, 0.024, 8, 6), scuteMat);
+          scuteRing.position.set(0, 0.04, -0.37);
+          torso.add(scuteRing);
+          const scuteRim = makeMesh(new THREE.TorusGeometry(0.31, 0.026, 8, 24), scuteMat);
+          scuteRim.scale.set(0.95, 1.06, 0.6);
+          scuteRim.position.set(0, 0.04, -0.26);
+          torso.add(scuteRim);
         }
 
         // Non-hoodie outfit body layers
         if (oId === 'safari') {
-          const vestMat = new THREE.MeshStandardMaterial({ color: 0x6e7342, roughness: 0.85 });
-          const vest = makeMesh(new THREE.CylinderGeometry(0.35, 0.34, 0.6, 18), vestMat);
-          vest.scale.set(1.03, 1, 0.92);
+          const vestMat = new THREE.MeshPhysicalMaterial({ color: 0x6e7342, roughness: 0.85, sheen: 0.3 });
+          const vest = makeMesh(new THREE.CylinderGeometry(0.27, 0.26, 0.58, 24), vestMat);
+          vest.scale.set(1.0, 1, 0.85);
           torso.add(vest);
         } else if (oId === 'arctic_coat') {
-          const coatMat = new THREE.MeshStandardMaterial({ color: 0x3b76a8, roughness: 0.78 });
-          const coat = makeMesh(new THREE.CapsuleGeometry(0.37, 0.54, 8, 18), coatMat);
-          coat.scale.set(1.06, 1, 0.94);
+          const coatMat = new THREE.MeshPhysicalMaterial({ color: 0x3b76a8, roughness: 0.75, sheen: 0.35 });
+          const coat = makeMesh(new THREE.CapsuleGeometry(0.275, 0.54, 10, 22), coatMat);
+          coat.scale.set(1.0, 1, 0.86);
           torso.add(coat);
-          const furTrim = makeMesh(new THREE.TorusGeometry(0.31, 0.085, 10, 22), new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.95 }));
+          const furTrim = makeMesh(new THREE.TorusGeometry(0.245, 0.072, 12, 24), new THREE.MeshPhysicalMaterial({ color: 0xf4f7fa, roughness: 0.95, sheen: 0.6 }));
           furTrim.rotation.x = Math.PI / 2;
           furTrim.position.y = 0.41;
           torso.add(furTrim);
         } else if (oId === 'samurai' || isLava) {
-          const armorMat = new THREE.MeshStandardMaterial({
+          const armorMat = new THREE.MeshPhysicalMaterial({
             color: isLava ? 0x261d1c : 0x992020,
-            roughness: 0.32,
-            metalness: 0.58,
+            roughness: 0.28,
+            metalness: 0.64,
+            clearcoat: 0.4,
             emissive: isLava ? 0xff4500 : 0x000000,
-            emissiveIntensity: isLava ? 0.35 : 0,
+            emissiveIntensity: isLava ? 0.38 : 0,
           });
-          const plate = makeMesh(new THREE.BoxGeometry(0.7, 0.52, 0.58), armorMat);
-          plate.position.set(0, 0.08, 0.01);
+          const plateGeo = createRoundedTrapezoidGeometry(0.52, 0.44, 0.48, 0.07, 0.36, 0.035);
+          const plate = makeMesh(plateGeo, armorMat);
+          plate.position.set(0, 0.07, 0.01);
           torso.add(plate);
         } else if (oId === 'pirate') {
           const sashMat = new THREE.MeshStandardMaterial({ color: 0xc2252c, roughness: 0.7 });
-          const sash = makeMesh(new THREE.TorusGeometry(0.33, 0.06, 8, 22), sashMat);
+          const sash = makeMesh(new THREE.TorusGeometry(0.245, 0.05, 10, 24), sashMat);
           sash.rotation.x = Math.PI / 2 + 0.12;
           sash.position.y = -0.22;
           torso.add(sash);
         } else if (oId === 'neon_glow') {
           const neonMat = new THREE.MeshBasicMaterial({ color: 0x2beeff });
-          const strip = makeMesh(new THREE.TorusGeometry(0.33, 0.025, 8, 24), neonMat, false);
+          const strip = makeMesh(new THREE.TorusGeometry(0.25, 0.022, 8, 28), neonMat, false);
           strip.rotation.x = Math.PI / 2;
           strip.position.y = 0.06;
           torso.add(strip);
         }
       }
+
+      // Smooth neck bridge connecting torso cleanly to head (zero floating head seam!)
+      const neckBridge = makeMesh(
+        new THREE.CylinderGeometry(0.14, 0.175, 0.28, 18),
+        isHoodie ? furMat : furMat
+      );
+      neckBridge.position.set(0, 0.5, 0.01);
+      torso.add(neckBridge);
 
       // Drawstrings on hoodie (pivoted so they physically sway!)
       let leftString: THREE.Group | undefined;
@@ -789,12 +1198,12 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       if (isHoodie) {
         const makeString = (side: number) => {
           const sg = new THREE.Group();
-          sg.position.set(side * 0.11, 0.39, 0.33);
-          const cord = makeMesh(new THREE.CylinderGeometry(0.016, 0.016, 0.34, 8), orangeAccentMat, false);
-          cord.position.y = -0.17;
+          sg.position.set(side * 0.092, 0.41, 0.252);
+          const cord = makeMesh(new THREE.CylinderGeometry(0.014, 0.014, 0.32, 8), orangeAccentMat, false);
+          cord.position.y = -0.16;
           sg.add(cord);
-          const aglet = makeMesh(new THREE.CylinderGeometry(0.022, 0.022, 0.055, 8), metalMat, false);
-          aglet.position.y = -0.35;
+          const aglet = makeMesh(new THREE.CapsuleGeometry(0.017, 0.034, 4, 8), metalMat, false);
+          aglet.position.y = -0.335;
           sg.add(aglet);
           torso.add(sg);
           return sg;
@@ -803,46 +1212,119 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         rightString = makeString(1);
       }
 
+      // Layered curved 3D wings for bird heroes (eagle & sky_griffin)
+      let leftWing: THREE.Group | undefined;
+      let rightWing: THREE.Group | undefined;
+      if (pal.isBird) {
+        const featherTipMat = new THREE.MeshPhysicalMaterial({
+          color: pal.tailTip,
+          roughness: 0.72,
+          sheen: 0.35,
+        });
+        const makeWing = (side: number) => {
+          const wg = new THREE.Group();
+          wg.position.set(side * 0.19, 0.22, isHoodie ? -0.25 : -0.19);
+          wg.rotation.y = side * 0.42;
+          wg.rotation.z = side * 0.22;
+
+          // Sculpted wing covert shoulder base
+          const shoulder = makeMesh(new THREE.SphereGeometry(0.18, 14, 12), furMat);
+          shoulder.scale.set(1.25, 0.72, 0.52);
+          shoulder.position.set(side * 0.14, 0.02, 0);
+          wg.add(shoulder);
+
+          // 5 fanned layered feather blades curving outward & slightly back
+          for (let f = 0; f < 5; f++) {
+            const len = 0.52 - f * 0.065;
+            const spread = f * 0.22 - 0.12;
+            const feather = makeMesh(
+              new THREE.SphereGeometry(0.095 - f * 0.008, 12, 10),
+              f % 2 === 0 ? furMat : f === 1 ? darkMat : featherTipMat
+            );
+            feather.scale.set(len * 2.55, 0.42, 0.18);
+            feather.position.set(
+              side * (0.28 + Math.cos(spread) * len * 0.48),
+              0.08 - f * 0.105,
+              -0.02 - f * 0.018
+            );
+            feather.rotation.z = side * (0.28 - f * 0.24);
+            feather.rotation.y = side * -0.14;
+            wg.add(feather);
+          }
+          torso.add(wg);
+          return wg;
+        };
+        leftWing = makeWing(-1);
+        rightWing = makeWing(1);
+      }
+
       // Flowing cape for Red Cape, Royal, Swamp Cloak
       let cape: THREE.Mesh | undefined;
       if (oId === 'red_cape' || oId === 'royal' || oId === 'swamp_cloak' || isCloudRobe || isStarKing) {
         const capeColor = oId === 'royal' ? 0x5c238f : oId === 'swamp_cloak' ? 0x2b5739 : isCloudRobe ? 0xe0f2fe : isStarKing ? 0x312e81 : 0xc92a2a;
-        const capeMat = new THREE.MeshStandardMaterial({
+        const capeMat = new THREE.MeshPhysicalMaterial({
           color: capeColor,
-          roughness: isStarKing ? 0.4 : 0.78,
+          roughness: isStarKing ? 0.38 : 0.78,
+          sheen: 0.45,
           side: THREE.DoubleSide,
           emissive: isStarKing ? 0x4338ca : isCloudRobe ? 0x38bdf8 : 0x000000,
           emissiveIntensity: isStarKing ? 0.35 : isCloudRobe ? 0.16 : 0,
         });
-        cape = makeMesh(new THREE.BoxGeometry(0.68, 0.92, 0.04), capeMat);
-        cape.position.set(0, -0.05, -0.33);
-        cape.rotation.x = 0.18;
+        const capeGeo = createRoundedTrapezoidGeometry(0.44, 0.66, 0.94, 0.09, 0.03, 0.014);
+        cape = makeMesh(capeGeo, capeMat);
+        cape.position.set(0, -0.05, -0.26);
+        cape.rotation.x = 0.2;
         torso.add(cape);
-        const clasp = makeMesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffc83b, metalness: 0.85, roughness: 0.22 }));
-        clasp.position.set(0, 0.36, 0.31);
+        const clasp = makeMesh(new THREE.SphereGeometry(0.052, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffc83b, metalness: 0.88, roughness: 0.2 }));
+        clasp.position.set(0, 0.37, 0.235);
         torso.add(clasp);
       }
 
-      // Arms + articulated paws (hoodie sleeves + orange cuffs!)
+      // Arms + sculpted shoulder caps + cuffs + articulated paws
       const makeArm = (side: number) => {
         const g = new THREE.Group();
-        g.position.set(side * 0.42, 0.28, 0.04);
+        g.position.set(side * 0.3, 0.29, 0.02);
         const upperMat = isHoodie ? hoodieMat : furMat;
-        const upper = makeMesh(new THREE.CapsuleGeometry(0.115, 0.34, 8, 12), upperMat);
-        upper.position.set(side * 0.04, -0.2, 0.04);
-        upper.rotation.z = side * 0.16;
-        g.add(upper);
+
+        // Smooth shoulder cap bridging torso seamlessly during waves/dances
+        const shoulderCap = makeMesh(new THREE.SphereGeometry(0.112, 14, 12), upperMat);
+        shoulderCap.scale.set(1.04, 0.98, 0.94);
+        g.add(shoulderCap);
+
+        const armPts = [
+          new THREE.Vector2(0.001, -0.44),
+          new THREE.Vector2(0.074, -0.42),
+          new THREE.Vector2(0.086, -0.22),
+          new THREE.Vector2(0.098, -0.04),
+          new THREE.Vector2(0.001, 0.04),
+        ];
+        const sleeve = makeMesh(new THREE.LatheGeometry(armPts, 16), upperMat);
+        sleeve.position.set(side * 0.028, 0, 0.015);
+        sleeve.rotation.z = side * 0.14;
+        g.add(sleeve);
 
         if (isHoodie) {
-          const cuff = makeMesh(new THREE.CylinderGeometry(0.118, 0.105, 0.085, 16), orangeAccentMat);
-          cuff.position.set(side * 0.078, -0.39, 0.05);
-          cuff.rotation.z = side * 0.16;
+          const cuff = makeMesh(new THREE.CylinderGeometry(0.082, 0.074, 0.084, 18), orangeAccentMat);
+          cuff.position.set(side * 0.084, -0.395, 0.028);
+          cuff.rotation.z = side * 0.14;
           g.add(cuff);
         }
 
-        const paw = makeMesh(new THREE.SphereGeometry(0.105, 12, 10), darkMat);
-        paw.position.set(side * 0.09, -0.49, 0.07);
+        const paw = makeMesh(new THREE.SphereGeometry(0.088, 14, 12), darkMat);
+        paw.scale.set(0.96, 0.92, 1.08);
+        paw.position.set(side * 0.096, -0.49, 0.048);
         g.add(paw);
+
+        // Little thumb pad + 3 rounded finger/claw tips
+        const thumb = makeMesh(new THREE.SphereGeometry(0.038, 10, 8), darkMat, false);
+        thumb.position.set(side * 0.038, -0.472, 0.1);
+        g.add(thumb);
+        for (let tc = -1; tc <= 1; tc++) {
+          const toe = makeMesh(new THREE.ConeGeometry(0.015, 0.046, 5), noseMat, false);
+          toe.rotation.x = Math.PI * 0.56;
+          toe.position.set(side * 0.096 + tc * 0.032, -0.525, 0.125);
+          g.add(toe);
+        }
         return g;
       };
       const leftArm = makeArm(-1);
@@ -851,18 +1333,27 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
 
       // Head group
       const head = new THREE.Group();
-      head.position.set(0, 0.68, 0.02);
+      head.position.set(0, 0.69, 0.02);
       torso.add(head);
 
-      const skull = makeMesh(new THREE.SphereGeometry(0.32, 20, 18), furMat);
-      skull.scale.set(1.06, 0.96, 1.04);
+      const skull = makeMesh(new THREE.SphereGeometry(0.325, 28, 22), furMat);
+      skull.scale.set(1.07, 0.97, 1.02);
       head.add(skull);
 
-      // Cheek ruff / light face mask
-      const faceMask = makeMesh(new THREE.SphereGeometry(0.24, 16, 14), bellyMat);
-      faceMask.scale.set(1.02, 0.85, 0.72);
-      faceMask.position.set(0, -0.04, 0.17);
+      // Warm sculpted light face mask + soft cheek tufts (mammal charm!)
+      const faceMask = makeMesh(new THREE.SphereGeometry(0.245, 20, 16), bellyMat);
+      faceMask.scale.set(1.04, 0.86, 0.68);
+      faceMask.position.set(0, -0.048, 0.165);
       head.add(faceMask);
+
+      if (!pal.isBird && !pal.isReptile && !pal.hasShell) {
+        for (const cs of [-1, 1]) {
+          const cheek = makeMesh(new THREE.SphereGeometry(0.115, 14, 12), bellyMat);
+          cheek.scale.set(1.15, 0.78, 0.72);
+          cheek.position.set(cs * 0.21, -0.075, 0.145);
+          head.add(cheek);
+        }
+      }
 
       // Raised hood cowl framing the BACK, TOP, and SIDES of the head —
       // leaving the entire +Z face, eyes, and snout completely unobstructed!
@@ -870,88 +1361,214 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         const hoodShellMat = hoodieMat.clone();
         hoodShellMat.side = THREE.DoubleSide;
         const hoodShell = makeMesh(
-          new THREE.SphereGeometry(0.39, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          new THREE.SphereGeometry(0.4, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
           hoodShellMat
         );
-        // Rotate pole (+Y) straight backward (-Z) so the opening faces the camera (+Z)
         hoodShell.rotation.x = -Math.PI * 0.5;
-        hoodShell.position.set(0, 0.03, -0.02);
-        hoodShell.scale.set(1.06, 1.04, 1.08);
+        hoodShell.position.set(0, 0.03, -0.03);
+        hoodShell.scale.set(1.06, 1.04, 1.1);
         head.add(hoodShell);
 
-        // Bright orange inner hood rim framing forehead and cheeks
+        // Clean orange inner hood rim framing forehead and cheeks
         const hoodRim = makeMesh(
-          new THREE.TorusGeometry(0.372, 0.044, 12, 28, Math.PI * 1.36),
+          new THREE.TorusGeometry(0.382, 0.042, 14, 32, Math.PI * 1.38),
           orangeAccentMat
         );
-        hoodRim.rotation.z = -Math.PI * 0.18;
-        hoodRim.position.set(0, 0.03, 0.048);
+        hoodRim.rotation.z = -Math.PI * 0.19;
+        hoodRim.position.set(0, 0.03, 0.042);
         hoodRim.scale.set(1.04, 1.02, 1);
         head.add(hoodRim);
       }
 
-      // Snout / Beak
+      // Snout / Curved Beak + Nostrils + Smile + Whiskers
       if (pal.isBird) {
-        const beak = makeMesh(new THREE.ConeGeometry(0.11, 0.29, 8), noseMat);
-        beak.rotation.x = Math.PI / 2 + 0.12;
-        beak.position.set(0, -0.03, 0.42);
-        head.add(beak);
+        const upperBeak = makeMesh(new THREE.ConeGeometry(0.102, 0.31, 14), noseMat);
+        upperBeak.rotation.x = Math.PI / 2 + 0.22;
+        upperBeak.position.set(0, -0.025, 0.415);
+        head.add(upperBeak);
+        const lowerBeak = makeMesh(new THREE.ConeGeometry(0.068, 0.19, 10), darkMat);
+        lowerBeak.rotation.x = Math.PI / 2 - 0.06;
+        lowerBeak.position.set(0, -0.075, 0.365);
+        head.add(lowerBeak);
+        if (!isHoodie) {
+          for (let f = -1; f <= 1; f++) {
+            const crest = makeMesh(new THREE.ConeGeometry(0.052, 0.22, 8), f === 0 ? bellyMat : darkMat);
+            crest.position.set(f * 0.065, 0.335, -0.045);
+            crest.rotation.x = -0.58;
+            crest.rotation.z = f * -0.22;
+            head.add(crest);
+          }
+        }
       } else {
+        const snoutZ = 0.24 + (pal.snoutLen - 1) * 0.085;
+        const noseZ = 0.352 + (pal.snoutLen - 1) * 0.14;
         const snout = makeMesh(
-          new THREE.CapsuleGeometry(0.115, 0.14 * pal.snoutLen, 8, 12),
+          new THREE.CapsuleGeometry(0.112, 0.135 * pal.snoutLen, 10, 16),
           bellyMat
         );
         snout.rotation.x = Math.PI / 2;
-        snout.scale.set(1.05, 1, 0.78);
-        snout.position.set(0, -0.065, 0.26 + (pal.snoutLen - 1) * 0.09);
+        snout.scale.set(1.08, 1, 0.78);
+        snout.position.set(0, -0.068, snoutZ);
         head.add(snout);
 
-        const nose = makeMesh(new THREE.SphereGeometry(0.068, 12, 10), noseMat);
-        nose.scale.set(1.22, 0.85, 0.9);
-        nose.position.set(0, -0.015, 0.37 + (pal.snoutLen - 1) * 0.15);
+        const nose = makeMesh(new THREE.SphereGeometry(0.064, 16, 14), noseMat);
+        nose.scale.set(1.25, 0.84, 0.88);
+        nose.position.set(0, -0.018, noseZ);
         head.add(nose);
+
+        // Soft glossy highlight glint on wet nose tip
+        const noseGlint = makeMesh(new THREE.SphereGeometry(0.014, 8, 6), highlightMat, false);
+        noseGlint.scale.set(1.3, 0.7, 0.6);
+        noseGlint.position.set(0.018, 0.008, noseZ + 0.048);
+        head.add(noseGlint);
+
+        // Two subtle nostrils
+        for (const ns of [-1, 1]) {
+          const nostril = makeMesh(new THREE.SphereGeometry(0.013, 8, 6), pupilMat, false);
+          nostril.position.set(ns * 0.032, -0.025, noseZ + 0.048);
+          head.add(nostril);
+        }
+
+        // Warm sculpted smile curve + tiny philtrum crease
+        const mouthMat = new THREE.MeshStandardMaterial({ color: 0x3b2214, roughness: 0.7 });
+        const philtrum = makeMesh(new THREE.CylinderGeometry(0.007, 0.007, 0.055, 6), mouthMat, false);
+        philtrum.position.set(0, -0.072, noseZ + 0.004);
+        head.add(philtrum);
+
+        const smileCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.088, -0.095, noseZ - 0.038),
+          new THREE.Vector3(-0.04, -0.118, noseZ - 0.006),
+          new THREE.Vector3(0, -0.098, noseZ + 0.004),
+          new THREE.Vector3(0.04, -0.118, noseZ - 0.006),
+          new THREE.Vector3(0.088, -0.095, noseZ - 0.038),
+        ]);
+        const smile = makeMesh(new THREE.TubeGeometry(smileCurve, 16, 0.0085, 6, false), mouthMat, false);
+        head.add(smile);
+
+        // Delicate curved whiskers on mammals
+        if (pal.hasWhiskers) {
+          for (const ws of [-1, 1]) {
+            for (const row of [0, 1]) {
+              const wCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(ws * 0.085, -0.062 - row * 0.024, noseZ - 0.02),
+                new THREE.Vector3(ws * 0.18, -0.052 - row * 0.036, noseZ - 0.042),
+                new THREE.Vector3(ws * 0.275, -0.072 - row * 0.052, noseZ - 0.09),
+              ]);
+              const whisker = makeMesh(
+                createTaperedTubeGeometry(wCurve, 8, 5, 0.005, 0.0015),
+                whiskerMat,
+                false
+              );
+              head.add(whisker);
+            }
+          }
+        }
       }
 
-      // Dark iconic eye patches + glossy eyes + specular catchlight + blinking lids
+      // Deeply seated expressive eye assembly — zero bug-eyes, clean horizontal arched brows, smooth lids!
+      const lashMat = new THREE.MeshStandardMaterial({ color: 0x1a120d, roughness: 0.65 });
       const makeEye = (side: number) => {
-        const ring = makeMesh(new THREE.SphereGeometry(0.098, 14, 12), eyeRingMat);
-        ring.scale.set(1.18, 0.92, 0.45);
-        ring.position.set(side * 0.135, 0.075, 0.265);
+        const ex = side * 0.132;
+        const ey = 0.074;
+
+        // Soft anatomical eye socket patch flush against skull
+        const ring = makeMesh(new THREE.SphereGeometry(0.098, 18, 14), eyeRingMat);
+        ring.scale.set(1.16, 0.94, 0.42);
+        ring.position.set(ex, ey, 0.236);
+        ring.rotation.y = side * 0.2;
         head.add(ring);
 
-        const eye = makeMesh(new THREE.SphereGeometry(0.062, 14, 12), eyeMat);
-        eye.position.set(side * 0.135, 0.078, 0.298);
-        head.add(eye);
+        // Recessed sclera seated cleanly inside socket
+        const sclera = makeMesh(new THREE.SphereGeometry(0.068, 18, 14), highlightMat, false);
+        sclera.scale.set(1, 1.02, 0.64);
+        sclera.position.set(ex, ey + 0.003, 0.252);
+        head.add(sclera);
 
-        const glint = makeMesh(new THREE.SphereGeometry(0.02, 8, 8), highlightMat, false);
-        glint.position.set(side * 0.135 + 0.022, 0.102, 0.348);
-        head.add(glint);
+        // Glossy curved iris hugging sclera front
+        const iris = makeMesh(new THREE.SphereGeometry(0.052, 18, 14), irisMat, false);
+        iris.scale.set(0.98, 1.02, 0.4);
+        iris.position.set(ex, ey + 0.002, 0.281);
+        head.add(iris);
 
-        const lid = makeMesh(new THREE.SphereGeometry(0.072, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), furMat, false);
-        lid.position.set(side * 0.135, 0.088, 0.302);
-        lid.scale.y = 0.05;
+        // Deep clearcoat pupil
+        const pupil = makeMesh(new THREE.SphereGeometry(0.032, 14, 12), pupilMat, false);
+        pupil.scale.set(1, 1, 0.36);
+        pupil.position.set(ex, ey + 0.002, 0.296);
+        head.add(pupil);
+
+        // Crisp dual catchlights for warm animated life
+        const glint1 = makeMesh(new THREE.SphereGeometry(0.015, 8, 8), highlightMat, false);
+        glint1.scale.set(1, 1, 0.5);
+        glint1.position.set(ex + 0.018, ey + 0.022, 0.312);
+        head.add(glint1);
+        const glint2 = makeMesh(new THREE.SphereGeometry(0.0075, 6, 6), highlightMat, false);
+        glint2.scale.set(1, 1, 0.5);
+        glint2.position.set(ex - 0.014, ey - 0.014, 0.311);
+        head.add(glint2);
+
+        // Subtle dark upper lash-line rim framing the eye cleanly
+        const lash = makeMesh(new THREE.TorusGeometry(0.068, 0.01, 8, 18, Math.PI * 0.92), lashMat, false);
+        lash.rotation.z = Math.PI * 0.04;
+        lash.position.set(ex, ey + 0.008, 0.27);
+        head.add(lash);
+
+        // Properly arched HORIZONTAL brow ridge (previously rotated near-vertical!)
+        const brow = makeMesh(new THREE.CapsuleGeometry(0.017, 0.072, 6, 10), darkMat, false);
+        brow.rotation.z = Math.PI * 0.5 + side * -0.18;
+        brow.rotation.y = side * -0.22;
+        brow.position.set(ex, ey + 0.095, 0.264);
+        head.add(brow);
+
+        // Oversized curved blinking lid that tucks behind upper lash when open & sweeps smoothly down on blink
+        const lid = makeMesh(
+          new THREE.SphereGeometry(0.078, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.54),
+          furMat,
+          false
+        );
+        lid.scale.set(1.06, 1.0, 0.72);
+        lid.position.set(ex, ey + 0.004, 0.26);
+        lid.rotation.x = -0.82;
         head.add(lid);
         return lid;
       };
       const leftLid = makeEye(-1);
       const rightLid = makeEye(1);
 
-      // Ears
-      if (!pal.isBird && !pal.hasShell) {
+      // Ears (positioned cleanly with ZERO clipping into the orange hood rim!)
+      let leftEar: THREE.Group | undefined;
+      let rightEar: THREE.Group | undefined;
+      if ((hId === 'sky_griffin' || !pal.isBird) && !pal.hasShell) {
         const earInnerMat = new THREE.MeshStandardMaterial({ color: pal.earInner, roughness: 0.78 });
-        for (const side of [-1, 1]) {
+        const makeEar = (side: number) => {
           const earG = new THREE.Group();
-          earG.position.set(side * 0.295, isHoodie ? 0.17 : 0.24, isHoodie ? 0.06 : -0.02);
-          earG.rotation.z = side * (pal.earScale[1] > 1.3 ? 0.38 : 0.65);
-          const outer = makeMesh(new THREE.SphereGeometry(0.11, 12, 10), darkMat);
-          outer.scale.set(pal.earScale[0], pal.earScale[1], pal.earScale[2]);
+          if (isHoodie) {
+            earG.position.set(side * 0.315, 0.295, -0.05);
+            earG.rotation.z = side * (pal.earScale[1] > 1.3 ? -0.36 : -0.58);
+          } else {
+            earG.position.set(side * 0.275, 0.245, -0.025);
+            earG.rotation.z = side * (pal.earScale[1] > 1.3 ? -0.3 : -0.52);
+          }
+          const earScaleFactor = isHoodie ? 0.88 : 1.0;
+          const outer = makeMesh(new THREE.SphereGeometry(0.112, 14, 12), darkMat);
+          outer.scale.set(
+            pal.earScale[0] * earScaleFactor,
+            pal.earScale[1] * earScaleFactor,
+            pal.earScale[2] * earScaleFactor
+          );
           earG.add(outer);
-          const inner = makeMesh(new THREE.SphereGeometry(0.072, 10, 8), earInnerMat);
-          inner.scale.set(pal.earScale[0] * 0.9, pal.earScale[1] * 0.85, pal.earScale[2] * 0.6);
-          inner.position.set(0, -0.01, 0.032);
+          const inner = makeMesh(new THREE.SphereGeometry(0.074, 12, 10), earInnerMat);
+          inner.scale.set(
+            pal.earScale[0] * 0.86 * earScaleFactor,
+            pal.earScale[1] * 0.82 * earScaleFactor,
+            pal.earScale[2] * 0.56 * earScaleFactor
+          );
+          inner.position.set(0, -0.008, 0.032);
           earG.add(inner);
           head.add(earG);
-        }
+          return earG;
+        };
+        leftEar = makeEar(-1);
+        rightEar = makeEar(1);
       }
 
       // Headgear outfits
@@ -963,7 +1580,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
           emissive: oId === 'lava_king' ? 0xff4500 : isStarKing ? 0xf59e0b : oId === 'jungle_crown' ? 0x166534 : 0x000000,
           emissiveIntensity: oId === 'lava_king' || isStarKing || oId === 'jungle_crown' ? 0.55 : 0,
         });
-        const crownBand = makeMesh(new THREE.CylinderGeometry(0.22, 0.19, 0.12, 16), goldMat);
+        const crownBand = makeMesh(new THREE.CylinderGeometry(0.22, 0.19, 0.12, 20), goldMat);
         crownBand.position.y = 0.31;
         head.add(crownBand);
         for (let i = 0; i < 5; i++) {
@@ -971,21 +1588,28 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
           const pt = makeMesh(new THREE.ConeGeometry(0.05, 0.15, 6), goldMat);
           pt.position.set(Math.cos(a) * 0.19, 0.42, Math.sin(a) * 0.19);
           head.add(pt);
+          const gem = makeMesh(new THREE.SphereGeometry(0.02, 8, 8), highlightMat, false);
+          gem.position.set(Math.cos(a) * 0.19, 0.495, Math.sin(a) * 0.19);
+          head.add(gem);
         }
       } else if (oId === 'safari') {
         const hatMat = new THREE.MeshStandardMaterial({ color: 0xc2b280, roughness: 0.88 });
-        const brim = makeMesh(new THREE.CylinderGeometry(0.42, 0.44, 0.04, 24), hatMat);
+        const brim = makeMesh(new THREE.CylinderGeometry(0.42, 0.44, 0.04, 28), hatMat);
         brim.position.y = 0.25;
-        const dome = makeMesh(new THREE.SphereGeometry(0.25, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), hatMat);
+        const dome = makeMesh(new THREE.SphereGeometry(0.25, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), hatMat);
         dome.position.y = 0.26;
-        head.add(brim, dome);
+        const band = makeMesh(new THREE.TorusGeometry(0.246, 0.022, 8, 24), darkMat);
+        band.rotation.x = Math.PI / 2;
+        band.position.y = 0.27;
+        head.add(brim, dome, band);
       } else if (oId === 'ninja') {
-        const band = makeMesh(new THREE.TorusGeometry(0.32, 0.048, 8, 24), new THREE.MeshStandardMaterial({ color: 0x1e2028, roughness: 0.6 }));
+        const band = makeMesh(new THREE.TorusGeometry(0.325, 0.048, 10, 28), new THREE.MeshStandardMaterial({ color: 0x1e2028, roughness: 0.6 }));
         band.rotation.x = Math.PI / 2 - 0.1;
         band.position.y = 0.18;
         head.add(band);
-        const plate = makeMesh(new THREE.BoxGeometry(0.22, 0.075, 0.04), metalMat);
-        plate.position.set(0, 0.21, 0.31);
+        const plateGeo = createRoundedTrapezoidGeometry(0.22, 0.22, 0.078, 0.016, 0.028, 0.008);
+        const plate = makeMesh(plateGeo, metalMat);
+        plate.position.set(0, 0.21, 0.305);
         head.add(plate);
       } else if (oId === 'pirate' || oId === 'reef_pirate') {
         const hatMat = new THREE.MeshStandardMaterial({ color: oId === 'reef_pirate' ? 0x0f3d56 : 0x1f1918, roughness: 0.72 });
@@ -995,35 +1619,54 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         head.add(brim);
       } else if (oId === 'frost_viking') {
         const helmMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.3 });
-        const dome = makeMesh(new THREE.SphereGeometry(0.26, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), helmMat);
+        const dome = makeMesh(new THREE.SphereGeometry(0.26, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), helmMat);
         dome.position.y = 0.22;
         head.add(dome);
         const hornMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
         for (const s of [-1, 1]) {
-          const horn = makeMesh(new THREE.ConeGeometry(0.055, 0.22, 8), hornMat);
-          horn.position.set(s * 0.28, 0.31, 0.02);
-          horn.rotation.z = s * -0.75;
+          const hornCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(s * 0.21, 0.25, 0.02),
+            new THREE.Vector3(s * 0.32, 0.31, 0.03),
+            new THREE.Vector3(s * 0.35, 0.44, 0.06),
+          ]);
+          const horn = makeMesh(createTaperedTubeGeometry(hornCurve, 10, 8, 0.052, 0.008), hornMat);
           head.add(horn);
         }
       }
 
-      // Balancing multi-segment tail
+      // Single seamless curved tapered tail with fluffy plume tip (zero gap!)
       const tail = new THREE.Group();
-      tail.position.set(0, 0.56, -0.26);
-      const t1 = makeMesh(new THREE.CapsuleGeometry(0.088, 0.45, 6, 10), furMat);
-      t1.rotation.x = -0.82;
-      t1.position.set(0, -0.1, -0.24);
-      tail.add(t1);
+      tail.position.set(0, 0.56, -0.185);
+      const tailCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.02, 0.02),
+        new THREE.Vector3(0, -0.1, -0.22),
+        new THREE.Vector3(0, -0.16, -0.44),
+        new THREE.Vector3(0, -0.02, -0.62),
+        new THREE.Vector3(0, 0.14, -0.68),
+      ]);
+      const tailBaseGeo = createTaperedTubeGeometry(
+        tailCurve,
+        22,
+        12,
+        0.105,
+        0.048,
+        pal.isReptile ? 0.01 : 0.022
+      );
+      const tailBody = makeMesh(tailBaseGeo, furMat);
+      tail.add(tailBody);
 
       const tailTip = new THREE.Group();
-      tailTip.position.set(0, -0.24, -0.44);
-      const tipMesh = makeMesh(
-        new THREE.CapsuleGeometry(0.068, 0.32, 6, 10),
-        new THREE.MeshStandardMaterial({ color: pal.tailTip, roughness: 0.75 })
-      );
-      tipMesh.rotation.x = -1.25;
-      tipMesh.position.set(0, -0.02, -0.18);
-      tailTip.add(tipMesh);
+      tailTip.position.set(0, 0.12, -0.67);
+      const tipMat = new THREE.MeshPhysicalMaterial({
+        color: pal.tailTip,
+        roughness: 0.78,
+        sheen: 0.45,
+      });
+      const tipPlume = makeMesh(new THREE.SphereGeometry(0.064, 14, 12), tipMat);
+      tipPlume.scale.set(0.95, 1.5, 0.95);
+      tipPlume.position.set(0, 0.045, -0.01);
+      tipPlume.rotation.x = -0.35;
+      tailTip.add(tipPlume);
       tail.add(tailTip);
       body.add(tail);
 
@@ -1032,8 +1675,8 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       if (isShadow || isNeon || isEmerald || isLava || isStarKing || isCyberHoodie || isCloudRobe) {
         const auraColor = isShadow ? 0xa855f7 : isNeon || isCyberHoodie ? 0x22d3ee : isEmerald ? 0x34d399 : isStarKing ? 0xfde047 : isCloudRobe ? 0xbae6fd : 0xff6b2b;
         auraRing = makeMesh(
-          new THREE.TorusGeometry(0.72, 0.024, 8, 36),
-          new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.7 }),
+          new THREE.TorusGeometry(0.74, 0.022, 10, 42),
+          new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.68 }),
           false
         );
         auraRing.rotation.x = Math.PI / 2 + 0.18;
@@ -1053,6 +1696,10 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         tailTip,
         leftLid,
         rightLid,
+        leftEar,
+        rightEar,
+        leftWing,
+        rightWing,
         leftString,
         rightString,
         cape,
@@ -1111,6 +1758,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
     let lastW = 0;
     let lastH = 0;
     let resizeRafId = 0;
+    let lastResizeCheck = 0;
     const resize = () => {
       const w = Math.max(100, Math.round(container.clientWidth));
       const h = Math.max(100, Math.round(container.clientHeight));
@@ -1130,8 +1778,8 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       });
     };
     resize();
-    const ro = new ResizeObserver(scheduleResize);
-    ro.observe(container);
+    window.addEventListener('resize', scheduleResize);
+    window.visualViewport?.addEventListener('resize', scheduleResize);
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -1142,6 +1790,11 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       totalTime += dt;
+
+      if (now - lastResizeCheck >= 250) {
+        lastResizeCheck = now;
+        resize();
+      }
 
       const { heroId: curHero, outfitId: curOutfit, mapId: curMap, onEmoteDone: doneCb } = propsRef.current;
 
@@ -1182,8 +1835,9 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       }
       const blinkTarget = blinkTimer > 2.46 ? 1 : 0;
       blinkAmount += (blinkTarget - blinkAmount) * Math.min(1, dt * 24);
-      rig.leftLid.scale.y = 0.05 + blinkAmount * 0.92;
-      rig.rightLid.scale.y = 0.05 + blinkAmount * 0.92;
+      const lidRotX = -0.82 + blinkAmount * 2.15;
+      rig.leftLid.rotation.x = lidRotX;
+      rig.rightLid.rotation.x = lidRotX;
 
       const em = emoteStateRef.current;
       em.elapsed += dt;
@@ -1273,12 +1927,15 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
           doneCb();
         }
       } else {
-        // Gentle idle breathing
+        // Natural idle breathing + subtle weight shift
+        const breath = Math.sin(totalTime * 2.1);
         rig.torso.scale.set(
-          1 + Math.sin(totalTime * 2.2) * 0.015,
-          1 - Math.sin(totalTime * 2.2) * 0.01,
-          1 + Math.sin(totalTime * 2.2) * 0.018
+          1 + breath * 0.02,
+          1 - breath * 0.012,
+          1 + breath * 0.022
         );
+        bodyY = Math.sin(totalTime * 2.1) * 0.014;
+        torsoRotZ = Math.sin(totalTime * 1.15) * 0.032;
       }
 
       rig.body.position.y = bodyY;
@@ -1291,7 +1948,26 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       rig.head.rotation.y += (headY - rig.head.rotation.y) * Math.min(1, dt * 10);
       rig.head.rotation.z += (headZ - rig.head.rotation.z) * Math.min(1, dt * 10);
       rig.tail.rotation.y = tailY;
-      rig.tailTip.rotation.y = Math.sin(totalTime * 3.1 - 0.8) * 0.28;
+      rig.tailTip.rotation.z = Math.sin(totalTime * 3.1 - 0.8) * 0.22;
+
+      if (rig.leftWing && rig.rightWing) {
+        const wingFlap =
+          em.kind === 'cheer'
+            ? Math.sin(em.elapsed * 11) * 0.45
+            : em.kind === 'attack'
+            ? 0.28
+            : Math.sin(totalTime * 2.2) * 0.08;
+        rig.leftWing.rotation.y = -0.42 - wingFlap;
+        rig.rightWing.rotation.y = 0.42 + wingFlap;
+        rig.leftWing.rotation.z = -0.22 - wingFlap * 0.25;
+        rig.rightWing.rotation.z = 0.22 + wingFlap * 0.25;
+      }
+
+      if (rig.leftEar && rig.rightEar) {
+        const earTwitch = Math.pow(Math.max(0, Math.sin(totalTime * 0.9)), 24) * 0.18;
+        rig.leftEar.rotation.x = earTwitch * 0.5;
+        rig.rightEar.rotation.x = -earTwitch * 0.35;
+      }
 
       if (rig.leftString && rig.rightString) {
         rig.leftString.rotation.z = Math.sin(totalTime * 2.8) * 0.08 + torsoRotZ * 1.4;
@@ -1318,7 +1994,8 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       if (resizeRafId) cancelAnimationFrame(resizeRafId);
-      ro.disconnect();
+      window.removeEventListener('resize', scheduleResize);
+      window.visualViewport?.removeEventListener('resize', scheduleResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
