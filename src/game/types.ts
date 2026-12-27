@@ -31,6 +31,8 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   },
 };
 
+export type GameMode = 'story' | 'survival' | 'club_arena' | 'showdown';
+
 export type MapId =
   | 'savanna'
   | 'jungle'
@@ -42,7 +44,9 @@ export type MapId =
   | 'ocean'
   | 'bamboo'
   | 'nightwood'
-  | 'crystal';
+  | 'crystal'
+  | 'sky_ruins'
+  | 'shadow_citadel';
 
 export interface MapDef {
   id: MapId;
@@ -75,7 +79,9 @@ export type HeroId =
   | 'sea_turtle'
   | 'panda'
   | 'night_wolf'
-  | 'crystal_lynx';
+  | 'crystal_lynx'
+  | 'sky_griffin'
+  | 'eclipse_panther';
 
 export interface HeroDef {
   id: HeroId;
@@ -216,7 +222,29 @@ export type AnimalKind =
   | 'snow_marten'
   | 'crystal_lynx_cub'
   | 'cave_bear'
-  | 'crystal_stag';
+  | 'crystal_stag'
+  // Wolkenruïnes (111-120)
+  | 'cloud_finch'
+  | 'wind_hare'
+  | 'sky_fox'
+  | 'storm_owl'
+  | 'cloud_ram'
+  | 'thunder_eagle'
+  | 'sky_stag'
+  | 'wing_lion'
+  | 'sky_griffin_cub'
+  | 'zephyr_dragon'
+  // Schaduwburcht (121-130)
+  | 'dusk_bat'
+  | 'shade_fox'
+  | 'obsidian_cat'
+  | 'raven_guard'
+  | 'gloom_boar'
+  | 'eclipse_wolf'
+  | 'void_stag'
+  | 'shadow_bear'
+  | 'eclipse_panther_cub'
+  | 'citadel_wyrm';
 
 export interface AnimalDef {
   level: number;
@@ -242,7 +270,9 @@ export type WeaponId =
   | 'volcano_blade'
   | 'coral_trident'
   | 'bamboo_katana'
-  | 'moon_greatsword';
+  | 'moon_greatsword'
+  | 'thunder_halberd'
+  | 'eclipse_blade';
 
 export type ShieldId =
   | 'none'
@@ -251,7 +281,9 @@ export type ShieldId =
   | 'gold_shield'
   | 'obsidian_shield'
   | 'coral_shield'
-  | 'moon_aegis';
+  | 'moon_aegis'
+  | 'sky_bulwark'
+  | 'eclipse_ward';
 
 export type OutfitId =
   | 'default'
@@ -265,12 +297,15 @@ export type OutfitId =
   | 'arctic_coat'
   | 'samurai'
   | 'royal'
+  | 'cloud_robe'
+  | 'cyber_hoodie'
   // Exclusive Skinpunten skins
   | 'golden_fur'
   | 'shadow_aura'
   | 'neon_glow'
   | 'emerald_spirit'
-  | 'lava_king';
+  | 'lava_king'
+  | 'star_king';
 
 export type WeaponEffect = 'none' | 'poison' | 'stun' | 'burn' | 'lifesteal_spark';
 
@@ -320,6 +355,7 @@ export interface HeroUpgradeDef {
 }
 
 export type AvatarIconId =
+  | 'hoodie_meerkat'
   | 'meerkat'
   | 'crown'
   | 'shield'
@@ -331,7 +367,12 @@ export type AvatarIconId =
   | 'banana'
   | 'bolt'
   | 'compass'
-  | 'star';
+  | 'star'
+  | 'phoenix'
+  | 'dragon'
+  | 'trident'
+  | 'trophy'
+  | 'diamond';
 
 export interface ProfileIconDef {
   id: AvatarIconId;
@@ -360,6 +401,21 @@ export interface ClubCoopPlayer {
   updatedAtMs: number;
 }
 
+export interface ShowdownPlayerState {
+  uid: string;
+  displayName: string;
+  heroId: HeroId;
+  outfitId: OutfitId;
+  x: number;
+  y: number;
+  angle: number;
+  hp: number;
+  maxHp: number;
+  kos: number;
+  attacking: boolean;
+  updatedAtMs: number;
+}
+
 export interface PlayerProgress {
   bananas: number;
   skinPoints: number;
@@ -385,6 +441,7 @@ export interface PlayerProgress {
   profileIcon?: AvatarIconId;
   profileTitle?: string;
   displayName?: string;
+  lastCheckpointLevel?: number;
 }
 
 export type SfxStyle = 'classic' | 'punchy' | 'soft';
@@ -454,6 +511,13 @@ export interface HudSnapshot {
   cutsceneText: string | null;
   isClubArena?: boolean;
   clubName?: string | null;
+  gameMode?: GameMode;
+  showdownOpponentName?: string | null;
+  showdownMyKos?: number;
+  showdownOppKos?: number;
+  showdownOppHp?: number;
+  showdownOppMaxHp?: number;
+  showdownWinner?: string | null;
 }
 
 export interface Obstacle {

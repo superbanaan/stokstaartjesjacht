@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, Sparkles, X } from 'lucide-react';
+import { Home, Lock, Sparkles, X } from 'lucide-react';
 import { getMapById, getUnlockedHeroes, HEROES, OUTFITS, SHIELDS, UPGRADE_PRICES, WEAPONS } from '../game/catalog';
 import { HeroId, OutfitId, PlayerProgress, ShieldId, WeaponId } from '../game/types';
 import { BananaIcon } from './BananaIcon';
@@ -13,6 +13,7 @@ interface ShopModalProps {
   maxHp: number;
   inRun: boolean;
   onClose: () => void;
+  onGoLobby?: () => void;
   onBuyWeapon: (id: WeaponId) => void;
   onEquipWeapon: (id: WeaponId) => void;
   onBuyShield: (id: ShieldId) => void;
@@ -147,6 +148,7 @@ export function ShopModal({
   maxHp,
   inRun,
   onClose,
+  onGoLobby,
   onBuyWeapon,
   onEquipWeapon,
   onBuyShield,
@@ -213,14 +215,25 @@ export function ShopModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Winkel sluiten"
-            className="w-9 h-9 flex items-center justify-center rounded-md text-[#FFF8EB]/75 hover:text-[#FFF8EB] hover:bg-[#FFF8EB]/12 transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#E8711A]/25 hover:bg-[#E8711A]/40 border border-[#E8711A]/45 text-xs font-bold text-[#FFE9C7] transition-colors cursor-pointer whitespace-nowrap"
+              aria-label="Naar lobby"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Lobby</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Winkel sluiten"
+              className="w-9 h-9 flex items-center justify-center rounded-md text-[#FFF8EB]/75 hover:text-[#FFF8EB] hover:bg-[#FFF8EB]/12 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Category tabs */}
@@ -653,7 +666,7 @@ export function ShopModal({
           {tab === 'outfits' && (
             <div className="space-y-4">
               <div className="text-xs text-[#FFF8EB]/70">
-                Elke outfit past op maat op alle 10 dieren — voorbeeld op jouw actieve dier!
+                Elke outfit past op maat op alle helden — voorbeeld op jouw actieve dier!
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {OUTFITS.map((o) => {

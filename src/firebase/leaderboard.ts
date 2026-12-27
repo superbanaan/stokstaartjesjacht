@@ -102,6 +102,8 @@ const VALID_HERO_IDS = new Set<string>([
   'panda',
   'night_wolf',
   'crystal_lynx',
+  'sky_griffin',
+  'eclipse_panther',
 ]);
 
 const VALID_OUTFIT_IDS = new Set<string>([
@@ -116,11 +118,14 @@ const VALID_OUTFIT_IDS = new Set<string>([
   'volcano_armor',
   'samurai',
   'royal',
+  'cloud_robe',
+  'cyber_hoodie',
   'golden_fur',
   'shadow_aura',
   'neon_glow',
   'emerald_spirit',
   'lava_king',
+  'star_king',
 ]);
 
 export function sanitizeDisplayName(raw: string): string {
@@ -196,7 +201,7 @@ export async function submitLeaderboardEntry(input: {
     uid,
     displayName: sanitizeDisplayName(input.displayName),
     score: clampInt(input.score, 0, 50000000),
-    highestLevel: clampInt(input.highestLevel, 1, 110),
+    highestLevel: clampInt(input.highestLevel, 1, 130),
     kills: clampInt(input.kills, 0, 100000),
     heroId: VALID_HERO_IDS.has(input.heroId) ? input.heroId : 'meerkat',
     outfitId: VALID_OUTFIT_IDS.has(input.outfitId) ? input.outfitId : 'default',

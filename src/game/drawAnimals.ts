@@ -3567,14 +3567,23 @@ export function drawHeroTopDown(
   ctx.fill();
 
   // Soft radial energy aura for exclusive Skinpunten skins
-  if (outfit === 'shadow_aura' || outfit === 'neon_glow' || outfit === 'emerald_spirit' || outfit === 'lava_king' || outfit === 'golden_fur') {
+  if (
+    outfit === 'shadow_aura' ||
+    outfit === 'neon_glow' ||
+    outfit === 'emerald_spirit' ||
+    outfit === 'lava_king' ||
+    outfit === 'golden_fur' ||
+    outfit === 'star_king' ||
+    outfit === 'cyber_hoodie' ||
+    outfit === 'cloud_robe'
+  ) {
     const auraR = isBig ? 30 : 26;
     const auraG = ctx.createRadialGradient(0, 0, 8, 0, 0, auraR);
     if (outfit === 'shadow_aura') {
       auraG.addColorStop(0, 'rgba(155, 102, 255, 0.42)');
       auraG.addColorStop(0.6, 'rgba(84, 42, 160, 0.22)');
       auraG.addColorStop(1, 'rgba(40, 16, 80, 0)');
-    } else if (outfit === 'neon_glow') {
+    } else if (outfit === 'neon_glow' || outfit === 'cyber_hoodie') {
       auraG.addColorStop(0, 'rgba(110, 245, 255, 0.48)');
       auraG.addColorStop(0.6, 'rgba(36, 178, 224, 0.24)');
       auraG.addColorStop(1, 'rgba(12, 80, 110, 0)');
@@ -3586,6 +3595,14 @@ export function drawHeroTopDown(
       auraG.addColorStop(0, 'rgba(255, 148, 48, 0.52)');
       auraG.addColorStop(0.6, 'rgba(220, 62, 18, 0.28)');
       auraG.addColorStop(1, 'rgba(80, 16, 6, 0)');
+    } else if (outfit === 'star_king') {
+      auraG.addColorStop(0, 'rgba(253, 224, 71, 0.48)');
+      auraG.addColorStop(0.6, 'rgba(99, 102, 241, 0.28)');
+      auraG.addColorStop(1, 'rgba(30, 27, 75, 0)');
+    } else if (outfit === 'cloud_robe') {
+      auraG.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+      auraG.addColorStop(0.6, 'rgba(125, 211, 252, 0.2)');
+      auraG.addColorStop(1, 'rgba(14, 116, 144, 0)');
     } else {
       auraG.addColorStop(0, 'rgba(255, 234, 128, 0.44)');
       auraG.addColorStop(0.6, 'rgba(218, 162, 32, 0.20)');
@@ -4017,6 +4034,10 @@ export function drawHeroTopDown(
         ? ['#6A7696', '#3D465E', '#1D2230']
         : heroId === 'crystal_lynx'
         ? ['#D6F6FF', '#73A2CC', '#33527A']
+        : heroId === 'sky_griffin'
+        ? ['#F0F9FF', '#93C5FD', '#2563EB']
+        : heroId === 'eclipse_panther'
+        ? ['#583B87', '#261D3A', '#110C1C']
         : ['#F2D8B3', '#D9B17C', '#8F6338'];
     ctx.fillStyle = makeFurGrad(ctx, 0, 0, rx + 2, coat[0], coat[1], coat[2]);
     ctx.strokeStyle =
@@ -4028,6 +4049,10 @@ export function drawHeroTopDown(
         ? '#A8B8FF'
         : heroId === 'crystal_lynx'
         ? '#9CF2FF'
+        : heroId === 'sky_griffin'
+        ? '#FDE047'
+        : heroId === 'eclipse_panther'
+        ? '#C084FC'
         : '#4D321B';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -4160,6 +4185,10 @@ export function drawHeroTopDown(
       ? ['#6A7696', '#3D465E', '#1D2230']
       : heroId === 'crystal_lynx'
       ? ['#E0FAFF', '#73A2CC', '#33527A']
+      : heroId === 'sky_griffin'
+      ? ['#F0F9FF', '#93C5FD', '#2563EB']
+      : heroId === 'eclipse_panther'
+      ? ['#583B87', '#261D3A', '#110C1C']
       : ['#F8E3C0', '#DFBA88', '#996D3E'];
 
   const hx = heroId === 'polar_bear' || heroId === 'panda' || heroId === 'crocodile' || heroId === 'sea_turtle' ? 14 : 12;
@@ -4380,6 +4409,8 @@ export function drawHeroPortrait(
     panda: 'giant_panda',
     night_wolf: 'dire_wolf',
     crystal_lynx: 'crystal_lynx_cub',
+    sky_griffin: 'snowy_owl',
+    eclipse_panther: 'black_panther',
   };
   const bgColors: Record<HeroId, string> = {
     meerkat: '#C99652',
@@ -4393,6 +4424,8 @@ export function drawHeroPortrait(
     panda: '#567A4B',
     night_wolf: '#2C344D',
     crystal_lynx: '#353154',
+    sky_griffin: '#2563EB',
+    eclipse_panther: '#2E1065',
   };
 
   ctx.save();
@@ -4403,7 +4436,7 @@ export function drawHeroPortrait(
   ctx.fillStyle =
     outfit === 'shadow_aura'
       ? '#241738'
-      : outfit === 'neon_glow'
+      : outfit === 'neon_glow' || outfit === 'cyber_hoodie'
       ? '#102C36'
       : outfit === 'lava_king'
       ? '#4A1D12'
@@ -4411,6 +4444,10 @@ export function drawHeroPortrait(
       ? '#8F6B1A'
       : outfit === 'emerald_spirit'
       ? '#1A5434'
+      : outfit === 'star_king'
+      ? '#1E1B4B'
+      : outfit === 'cloud_robe'
+      ? '#0E7490'
       : bgColors[heroId];
   ctx.beginPath();
   ctx.arc(0, 0, size * 0.45, 0, Math.PI * 2);

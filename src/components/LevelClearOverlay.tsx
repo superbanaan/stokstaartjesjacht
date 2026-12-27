@@ -1,4 +1,4 @@
-import { ShoppingBag, Trophy } from 'lucide-react';
+import { Home, ShoppingBag, Trophy } from 'lucide-react';
 import { getAnimalForLevel, getMapForLevel } from '../game/catalog';
 import { HeroId, HudSnapshot } from '../game/types';
 import { BananaIcon } from './BananaIcon';
@@ -10,6 +10,7 @@ interface LevelClearOverlayProps {
   onOpenLeaderboard: () => void;
   onNextLevel: () => void;
   onSwitchHero: (id: HeroId) => void;
+  onTitle: () => void;
 }
 
 export function LevelClearOverlay({
@@ -18,6 +19,7 @@ export function LevelClearOverlay({
   onOpenLeaderboard,
   onNextLevel,
   onSwitchHero,
+  onTitle,
 }: LevelClearOverlayProps) {
   const savedAnimal = hud.lastSavedAnimal;
   const savedName = savedAnimal?.name ?? hud.animalName;
@@ -104,6 +106,14 @@ export function LevelClearOverlay({
           >
             <Trophy className="w-3.5 h-3.5" />
             <span>Ranglijst</span>
+          </button>
+          <button
+            type="button"
+            onClick={onTitle}
+            className="w-full py-2 px-6 rounded-lg bg-[#FFF8EB]/8 hover:bg-[#FFF8EB]/16 border border-[#FFF8EB]/15 text-[#FFF8EB]/90 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5"
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span>Naar Lobby</span>
           </button>
         </div>
       </div>

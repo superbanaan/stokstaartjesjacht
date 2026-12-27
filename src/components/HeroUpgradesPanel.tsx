@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpCircle, Check, Lock, Shield, Sparkles, Sword, Wind, X, Zap } from 'lucide-react';
+import { ArrowUpCircle, Check, Home, Lock, Shield, Sparkles, Sword, Wind, X, Zap } from 'lucide-react';
 import {
   getHeroUpgradeLevel,
   getUnlockedHeroes,
@@ -15,6 +15,7 @@ interface HeroUpgradesPanelProps {
   onSelectHero: (heroId: HeroId) => void;
   onBuyUpgrade: (heroId: HeroId, upgradeId: string) => void;
   onClose: () => void;
+  onGoLobby?: () => void;
 }
 
 const STAT_META: Record<HeroUpgradeStat, { label: string; icon: React.ReactNode; color: string }> = {
@@ -31,6 +32,7 @@ export const HeroUpgradesPanel: React.FC<HeroUpgradesPanelProps> = ({
   onSelectHero,
   onBuyUpgrade,
   onClose,
+  onGoLobby,
 }) => {
   if (!open) return null;
 
@@ -53,10 +55,18 @@ export const HeroUpgradesPanel: React.FC<HeroUpgradesPanelProps> = ({
               Elk dier heeft 3 eigen upgrades die je krachtiger maken in gevechten
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl border border-amber-300/30 bg-[#150e09] px-3 py-1.5 text-sm font-black text-amber-300">
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:block rounded-xl border border-amber-300/30 bg-[#150e09] px-3 py-1.5 text-sm font-black text-amber-300">
               {progress.bananas.toLocaleString('nl-NL')} bananen
             </div>
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/30 bg-[#3a2617] px-3 py-2 text-xs font-black text-amber-100 hover:bg-[#4b311e] cursor-pointer"
+              aria-label="Naar lobby"
+            >
+              <Home size={14} /> Lobby
+            </button>
             <button
               type="button"
               onClick={onClose}

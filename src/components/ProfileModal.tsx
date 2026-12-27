@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
-import { Check, Copy, Lock, LogIn, LogOut, Sparkles, X } from 'lucide-react';
+import { Check, Copy, Home, Lock, LogIn, LogOut, Sparkles, X } from 'lucide-react';
 import {
   getProfileTitleById,
   getUnlockedProfileIcons,
@@ -23,6 +23,7 @@ interface ProfileModalProps {
   }) => void;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  onGoLobby?: () => void;
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -33,6 +34,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onSaveProfile,
   onSignIn,
   onSignOut,
+  onGoLobby,
 }) => {
   const [name, setName] = useState(
     progress.displayName || user?.displayName?.slice(0, 24) || 'Stokstaart'
@@ -103,14 +105,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
-            aria-label="Sluiten"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/30 bg-[#3a2617] px-3 py-2 text-xs font-black text-amber-100 hover:bg-[#4b311e] cursor-pointer"
+              aria-label="Naar lobby"
+            >
+              <Home size={14} /> Lobby
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
+              aria-label="Sluiten"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Scrollable body */}

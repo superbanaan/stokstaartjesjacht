@@ -1,8 +1,9 @@
-import { Trophy } from 'lucide-react';
+import { Home, RotateCcw, Trophy } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 
 interface GameOverOverlayProps {
   hud: HudSnapshot;
+  checkpointLevel?: number;
   onRestart: () => void;
   onOpenShop: () => void;
   onOpenLeaderboard: () => void;
@@ -11,11 +12,13 @@ interface GameOverOverlayProps {
 
 export function GameOverOverlay({
   hud,
+  checkpointLevel = 1,
   onRestart,
   onOpenShop,
   onOpenLeaderboard,
   onTitle,
 }: GameOverOverlayProps) {
+  const showCheckpoint = hud.gameMode !== 'survival' && hud.gameMode !== 'showdown' && checkpointLevel > 1;
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#211309]/72 backdrop-blur-[4px] px-6">
       <div className="w-full max-w-sm rounded-xl bg-[#3A2314]/95 border border-[#FFF8EB]/18 p-7 sm:p-8 text-center shadow-2xl animate-rise">
@@ -71,10 +74,20 @@ export function GameOverOverlay({
           <button
             type="button"
             onClick={onRestart}
-            className="w-full py-3 px-6 rounded-lg bg-[#C9422B] hover:bg-[#B23621] active:scale-[0.98] text-[#FFF8EB] text-sm font-semibold transition-all cursor-pointer whitespace-nowrap"
+            className="w-full py-3 px-6 rounded-lg bg-gradient-to-b from-[#E8711A] via-[#C44D12] to-[#7A320E] hover:brightness-110 active:scale-[0.98] text-[#FFF8EB] text-sm font-bold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-2"
           >
-            Opnieuw proberen
+            <RotateCcw className="w-4 h-4" />
+            <span>
+              {showCheckpoint
+                ? `Opnieuw bij checkpoint (Lvl ${checkpointLevel})`
+                : 'Opnieuw proberen'}
+            </span>
           </button>
+          {showCheckpoint && (
+            <div className="text-[11px] font-semibold text-[#84E3B0]">
+              Laatst geredde dier opgeslagen als checkpoint
+            </div>
+          )}
           <button
             type="button"
             onClick={onOpenLeaderboard}
@@ -93,9 +106,10 @@ export function GameOverOverlay({
           <button
             type="button"
             onClick={onTitle}
-            className="w-full py-2 px-6 rounded-lg text-[#FFF8EB]/75 hover:text-[#FFF8EB] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full py-2.5 px-6 rounded-lg bg-[#FFF8EB]/8 hover:bg-[#FFF8EB]/16 border border-[#FFF8EB]/15 text-[#FFF8EB]/90 hover:text-[#FFF8EB] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-2"
           >
-            Terug naar start
+            <Home className="w-4 h-4" />
+            <span>Naar Lobby</span>
           </button>
         </div>
       </div>

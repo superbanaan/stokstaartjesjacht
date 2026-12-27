@@ -1,4 +1,4 @@
-import { ShoppingBag, SlidersHorizontal, Smartphone, Trophy } from 'lucide-react';
+import { Home, ShoppingBag, SlidersHorizontal, Smartphone, Trophy } from 'lucide-react';
 import { getHeroById } from '../game/catalog';
 import { HeroId, OutfitId } from '../game/types';
 import { HeroAvatar } from './HeroAvatar';
@@ -116,9 +116,10 @@ export function PauseOverlay({
           <button
             type="button"
             onClick={onTitle}
-            className="w-full py-2 px-5 rounded-lg text-[#FFF8EB]/65 hover:text-[#FFF8EB] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full py-2.5 px-5 rounded-lg bg-[#FFF8EB]/8 hover:bg-[#FFF8EB]/16 border border-[#FFF8EB]/15 text-[#FFF8EB]/90 hover:text-[#FFF8EB] text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-2"
           >
-            Terug naar start
+            <Home className="w-4 h-4" />
+            <span>Naar Lobby</span>
           </button>
         </div>
       </div>

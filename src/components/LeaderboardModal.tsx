@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { LogIn, LogOut, RefreshCw, Trash2, Trophy, X } from 'lucide-react';
+import { Home, LogIn, LogOut, RefreshCw, Trash2, Trophy, X } from 'lucide-react';
 import { auth } from '../firebase/config';
 import {
   deleteMyLeaderboardEntry,
@@ -21,6 +21,7 @@ interface LeaderboardModalProps {
   heroId: HeroId;
   outfitId: OutfitId;
   onClose: () => void;
+  onGoLobby?: () => void;
 }
 
 const NAME_STORAGE_KEY = 'stokstaart_leaderboard_name_v1';
@@ -66,6 +67,7 @@ export function LeaderboardModal({
   heroId,
   outfitId,
   onClose,
+  onGoLobby,
 }: LeaderboardModalProps) {
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -204,6 +206,15 @@ export function LeaderboardModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg bg-[#E8711A]/25 hover:bg-[#E8711A]/40 border border-[#E8711A]/45 text-[11px] font-bold text-[#FFE9C7] transition-colors cursor-pointer"
+              aria-label="Naar lobby"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Lobby</span>
+            </button>
             <button
               type="button"
               onClick={loadEntries}

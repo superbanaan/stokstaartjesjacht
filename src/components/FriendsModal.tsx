@@ -3,15 +3,17 @@ import { User } from 'firebase/auth';
 import {
   Check,
   Copy,
+  Home,
   LogIn,
   Search,
+  Swords,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import { getProfileTitleById, HEROES } from '../game/catalog';
-import { AvatarIconId, PlayerProgress } from '../game/types';
+import { getProfileTitleById, HEROES, MAPS } from '../game/catalog';
+import { AvatarIconId, MapId, PlayerProgress } from '../game/types';
 import {
   acceptFriendRequest,
   deriveFriendCode,
@@ -21,6 +23,7 @@ import {
   PublicProfile,
   removeFriendRequest,
   sendFriendRequest,
+  ShowdownRoomDoc,
 } from '../firebase/social';
 import { ProfileIcon } from './ProfileIcon';
 
@@ -28,16 +31,28 @@ interface FriendsModalProps {
   open: boolean;
   user: User | null;
   progress: PlayerProgress;
+  selectedMapId: MapId;
+  showdownRooms: ShowdownRoomDoc[];
   onSignIn: () => Promise<void>;
+  onChallengeFriend: (friendUid: string, friendName: string, mapId: MapId) => Promise<void>;
+  onAcceptShowdown: (room: ShowdownRoomDoc) => Promise<void>;
+  onDeclineShowdown: (roomId: string) => Promise<void>;
   onClose: () => void;
+  onGoLobby?: () => void;
 }
 
 export const FriendsModal: React.FC<FriendsModalProps> = ({
   open,
   user,
   progress,
+  selectedMapId,
+  showdownRooms,
   onSignIn,
+  onChallengeFriend,
+  onAcceptShowdown,
+  onDeclineShowdown,
   onClose,
+  onGoLobby,
 }) => {
   const [requests, setRequests] = useState<FriendRequestDoc[]>([]);
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
@@ -156,17 +171,76 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
-            aria-label="Sluiten"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/30 bg-[#3a2617] px-3 py-2 text-xs font-black text-amber-100 hover:bg-[#4b311e] cursor-pointer"
+              aria-label="Naar lobby"
+            >
+              <Home size={14} /> Lobby
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
+              aria-label="Sluiten"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Friend-only 1v1 Showdown invites */}
+          {user && showdownRooms.filter((r) => r.status !== 'finished').length > 0 && (
+            <div className="space-y-2 rounded-2xl border border-orange-400/50 bg-orange-950/35 p-3.5">
+              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-orange-300">
+                <Swords size={14} /> Showdown 1v1 (alleen vrienden)
+              </div>
+              {showdownRooms
+                .filter((r) => r.status !== 'finished')
+                .map((room) => {
+                  const isHost = room.hostUid === user.uid;
+                  const mapName = MAPS.find((m) => m.id === room.mapId)?.name ?? room.mapId;
+                  return (
+                    <div
+                      key={room.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-300/25 bg-[#24160e] px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white">
+                          {isHost
+                            ? `Uitdaging gestuurd naar ${room.guestName}`
+                            : `${room.hostName} daagt je uit voor 1v1!`}
+                        </div>
+                        <div className="text-[11px] text-amber-200/70">
+                          Arena: {mapName} • Eerst tot 3 KO’s
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {(!isHost || room.status === 'active') && (
+                          <button
+                            type="button"
+                            onClick={() => onAcceptShowdown(room)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-b from-[#E8711A] to-[#B04310] px-3 py-1.5 text-xs font-black text-white cursor-pointer"
+                          >
+                            <Swords size={13} /> {room.status === 'active' ? 'Start duel' : 'Accepteren'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeclineShowdown(room.id)}
+                          className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-red-200 hover:bg-red-500/25 cursor-pointer"
+                        >
+                          Sluit
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
           {!user ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-4">
               <div className="text-xs font-bold text-amber-100">
@@ -262,6 +336,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 </div>
               ) : (
                 accepted.map((r) => {
+                  const otherUid = r.fromUid === user.uid ? r.toUid : r.fromUid;
                   const otherName = r.fromUid === user.uid ? r.toName : r.fromName;
                   const otherIcon = r.fromUid === user.uid ? r.toIcon : r.fromIcon;
                   const otherTitle = r.fromUid === user.uid ? r.toTitle : r.fromTitle;
@@ -279,14 +354,31 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemove(r.id)}
-                        className="rounded-lg bg-white/10 p-1.5 text-red-200 hover:bg-red-500/25 cursor-pointer"
-                        aria-label="Verwijderen"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError(null);
+                            try {
+                              await onChallengeFriend(otherUid, otherName, selectedMapId);
+                              setNotice(`1v1 Showdown uitdaging gestuurd naar ${otherName}!`);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : 'Uitdagen mislukt.');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-b from-[#E8711A] to-[#B04310] px-2.5 py-1.5 text-[11px] font-black text-white shadow hover:brightness-110 cursor-pointer"
+                        >
+                          <Swords size={12} /> Daag uit (1v1)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(r.id)}
+                          className="rounded-lg bg-white/10 p-1.5 text-red-200 hover:bg-red-500/25 cursor-pointer"
+                          aria-label="Verwijderen"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
                   );
                 })

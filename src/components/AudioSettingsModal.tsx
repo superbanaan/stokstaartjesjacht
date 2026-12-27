@@ -1,4 +1,4 @@
-import { Volume2, VolumeX, X } from 'lucide-react';
+import { Home, Volume2, VolumeX, X } from 'lucide-react';
 import { AudioSettings, SfxStyle } from '../game/types';
 
 interface AudioSettingsModalProps {
@@ -7,6 +7,7 @@ interface AudioSettingsModalProps {
   onChange: (partial: Partial<AudioSettings>) => void;
   onTestSfx: () => void;
   onClose: () => void;
+  onGoLobby?: () => void;
 }
 
 const SFX_STYLES: { id: SfxStyle; label: string }[] = [
@@ -21,6 +22,7 @@ export function AudioSettingsModal({
   onChange,
   onTestSfx,
   onClose,
+  onGoLobby,
 }: AudioSettingsModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1D1007]/78 backdrop-blur-[4px] p-4">
@@ -34,14 +36,25 @@ export function AudioSettingsModal({
             )}
             <h2 className="font-display text-xl font-bold text-[#FFF8EB]">Geluid &amp; Sfeer</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Geluid sluiten"
-            className="w-9 h-9 flex items-center justify-center rounded-md text-[#FFF8EB]/75 hover:text-[#FFF8EB] hover:bg-[#FFF8EB]/12 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-md bg-[#E8711A]/25 hover:bg-[#E8711A]/40 border border-[#E8711A]/45 text-xs font-bold text-[#FFE9C7] transition-colors cursor-pointer"
+              aria-label="Naar lobby"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Lobby</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Geluid sluiten"
+              className="w-9 h-9 flex items-center justify-center rounded-md text-[#FFF8EB]/75 hover:text-[#FFF8EB] hover:bg-[#FFF8EB]/12 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 touch-pan-y">

@@ -11,16 +11,25 @@ import { LevelClearOverlay } from './components/LevelClearOverlay';
 import { NewsModal } from './components/NewsModal';
 import { PauseOverlay } from './components/PauseOverlay';
 import { ProfileModal } from './components/ProfileModal';
+import { ReviewModal } from './components/ReviewModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { auth, testConnection } from './firebase/config';
 import { signInForLeaderboard, signOutLeaderboard } from './firebase/leaderboard';
 import {
+  acceptShowdownInvite,
   clearClubPresence,
   ClubDoc,
+  createShowdownInvite,
   fetchClubById,
+  finishShowdownRoom,
+  leaveShowdownRoom,
   publishClubPresence,
+  publishShowdownState,
+  ShowdownRoomDoc,
   subscribeClubPresence,
+  subscribeMyShowdownRooms,
+  subscribeShowdownRoom,
   syncPublicProfile,
   updateClubScore,
 } from './firebase/social';
@@ -46,14 +55,21 @@ import { MeerkatEngine } from './game/engine';
 import {
   AudioSettings,
   AvatarIconId,
+  GameMode,
   GameState,
   HeroId,
   HudSnapshot,
+  MapId,
   OutfitId,
   PlayerProgress,
   ShieldId,
   WeaponId,
 } from './game/types';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 const STORAGE_KEYS = {
   progress: 'stokstaart_progress_v2',
@@ -79,6 +95,10 @@ function readInitialProgress(): PlayerProgress {
       bananas: Math.max(0, Math.floor(bananas)),
       skinPoints: typeof parsed.skinPoints === 'number' ? Math.max(0, Math.floor(parsed.skinPoints)) : 0,
       highestLevel: Math.max(1, Math.floor(parsed.highestLevel ?? 1)),
+      lastCheckpointLevel:
+        typeof parsed.lastCheckpointLevel === 'number'
+          ? Math.max(1, Math.floor(parsed.lastCheckpointLevel))
+          : 1,
       equippedHero: parsed.equippedHero ?? base.equippedHero,
       ownedWeapons: Array.isArray(parsed.ownedWeapons) ? parsed.ownedWeapons : base.ownedWeapons,
       ownedShields: Array.isArray(parsed.ownedShields) ? parsed.ownedShields : base.ownedShields,
@@ -183,6 +203,7 @@ function createInitialHud(progress: PlayerProgress): HudSnapshot {
     justUnlockedMap: null,
     justUnlockedHero: null,
     cutsceneText: null,
+    gameMode: 'story',
   };
 }
 
@@ -196,6 +217,7 @@ export default function App() {
   progressRef.current = progress;
 
   const [selectedStartLevel, setSelectedStartLevel] = useState<number>(1);
+  const [selectedGameMode, setSelectedGameMode] = useState<GameMode>('story');
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [audioOpen, setAudioOpen] = useState<boolean>(false);
@@ -205,12 +227,25 @@ export default function App() {
   const [newsOpen, setNewsOpen] = useState<boolean>(false);
   const [clubsOpen, setClubsOpen] = useState<boolean>(false);
   const [friendsOpen, setFriendsOpen] = useState<boolean>(false);
+  const [reviewOpen, setReviewOpen] = useState<boolean>(false);
   const [heroPanelSelected, setHeroPanelSelected] = useState<HeroId>(() => readInitialProgress().equippedHero);
   const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
   const [activeClub, setActiveClub] = useState<ClubDoc | null>(null);
   const activeClubRef = useRef<ClubDoc | null>(null);
   activeClubRef.current = activeClub;
   const lastClubScoreSubmittedRef = useRef<number>(0);
+
+  // Friend-only 1v1 Showdown state
+  const [showdownRooms, setShowdownRooms] = useState<ShowdownRoomDoc[]>([]);
+  const [activeShowdownRoomId, setActiveShowdownRoomId] = useState<string | null>(null);
+  const activeShowdownRoomRef = useRef<ShowdownRoomDoc | null>(null);
+  const showdownFinishedRef = useRef<string | null>(null);
+
+  // PWA install prompt state
+  const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const [canInstallApp, setCanInstallApp] = useState<boolean>(false);
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(false);
+  const [installTip, setInstallTip] = useState<string | null>(null);
 
   const [resumeAfterShop, setResumeAfterShop] = useState<boolean>(false);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => readInitialAudio());
@@ -261,6 +296,43 @@ export default function App() {
       unsubAuth();
     };
   }, []);
+
+  // Capture browser PWA install prompt ("Download app" button)
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (standalone) setIsAppInstalled(true);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      deferredInstallPromptRef.current = e as BeforeInstallPromptEvent;
+      setCanInstallApp(true);
+      setInstallTip(null);
+    };
+    const onInstalled = () => {
+      deferredInstallPromptRef.current = null;
+      setCanInstallApp(false);
+      setIsAppInstalled(true);
+      setInstallTip('Dierenwacht is geïnstalleerd!');
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  // Subscribe to incoming/active friend-only 1v1 Showdown rooms
+  useEffect(() => {
+    if (!authUser) {
+      setShowdownRooms([]);
+      return;
+    }
+    const unsub = subscribeMyShowdownRooms(setShowdownRooms);
+    return () => unsub();
+  }, [authUser]);
 
   // Sync public profile (zero PII) when signed in and profile data changes
   useEffect(() => {
@@ -321,6 +393,55 @@ export default function App() {
     };
   }, [authUser, activeClub?.id, hud.isClubArena, gameState]);
 
+  // Real-time Firestore sync for friend-only 1v1 Showdown duels (NO fake AI!)
+  useEffect(() => {
+    if (!authUser || !activeShowdownRoomId) {
+      engineRef.current?.setShowdownOpponent(null);
+      return;
+    }
+    showdownFinishedRef.current = null;
+    const unsub = subscribeShowdownRoom(activeShowdownRoomId, (room) => {
+      if (!room) {
+        activeShowdownRoomRef.current = null;
+        engineRef.current?.setShowdownOpponent(null);
+        setActiveShowdownRoomId(null);
+        return;
+      }
+      activeShowdownRoomRef.current = room;
+      const isHost = room.hostUid === authUser.uid;
+      const oppState = isHost ? room.guestState : room.hostState;
+      engineRef.current?.setShowdownOpponent(oppState);
+
+      if (room.status === 'finished' && room.winnerUid) {
+        const winnerName = room.winnerUid === room.hostUid ? room.hostName : room.guestName;
+        engineRef.current?.endShowdownMatch(winnerName);
+      }
+    });
+
+    const interval = window.setInterval(() => {
+      const room = activeShowdownRoomRef.current;
+      if (!room || room.status === 'finished' || !engineRef.current) return;
+      const isHost = room.hostUid === authUser.uid;
+      const local = engineRef.current.getLocalShowdownState(authUser.uid);
+      if (!local) return;
+      void publishShowdownState(room.id, isHost, {
+        ...local,
+        displayName:
+          progressRef.current.displayName || authUser.displayName?.slice(0, 24) || 'Stokstaart',
+      });
+      if (local.kos >= 3 && showdownFinishedRef.current !== room.id) {
+        showdownFinishedRef.current = room.id;
+        void finishShowdownRoom(room.id, authUser.uid);
+      }
+    }, 140);
+
+    return () => {
+      unsub();
+      window.clearInterval(interval);
+      engineRef.current?.setShowdownOpponent(null);
+    };
+  }, [authUser, activeShowdownRoomId]);
+
   const commitProgress = useCallback(
     (
       next: PlayerProgress,
@@ -378,8 +499,14 @@ export default function App() {
         onLevelClear: (snapshot) => {
           syncFromHud(snapshot);
           const curr = progressRef.current;
-          if (snapshot.level + 1 > curr.highestLevel) {
-            const updated = { ...curr, highestLevel: snapshot.level + 1 };
+          const nextCheckpoint = Math.max(curr.lastCheckpointLevel ?? 1, snapshot.level);
+          const nextHighest = Math.max(curr.highestLevel, snapshot.level + 1);
+          if (nextHighest !== curr.highestLevel || nextCheckpoint !== (curr.lastCheckpointLevel ?? 1)) {
+            const updated: PlayerProgress = {
+              ...curr,
+              highestLevel: nextHighest,
+              lastCheckpointLevel: nextCheckpoint,
+            };
             progressRef.current = updated;
             setProgress(updated);
             saveProgress(updated);
@@ -459,8 +586,39 @@ export default function App() {
   const handleStart = useCallback(() => {
     soundRef.current?.unlock();
     setShopOpen(false);
+    setActiveShowdownRoomId(null);
+    if (selectedGameMode === 'club_arena') {
+      setClubsOpen(true);
+      return;
+    }
+    if (selectedGameMode === 'showdown') {
+      setFriendsOpen(true);
+      return;
+    }
+    if (selectedGameMode === 'survival') {
+      engineRef.current?.startSurvivalRun(selectedStartLevel);
+      return;
+    }
     engineRef.current?.startNewRun(selectedStartLevel);
-  }, [selectedStartLevel]);
+  }, [selectedGameMode, selectedStartLevel]);
+
+  const handleRestart = useCallback(() => {
+    soundRef.current?.unlock();
+    setShopOpen(false);
+    if (hud.gameMode === 'survival') {
+      engineRef.current?.startSurvivalRun(selectedStartLevel);
+      return;
+    }
+    if (hud.gameMode === 'showdown' && activeShowdownRoomRef.current && authUser) {
+      const room = activeShowdownRoomRef.current;
+      const isHost = room.hostUid === authUser.uid;
+      const oppName = isHost ? room.guestName : room.hostName;
+      engineRef.current?.startShowdownRun(room.mapId, oppName, isHost);
+      return;
+    }
+    const checkpointLvl = Math.max(1, progressRef.current.lastCheckpointLevel ?? 1);
+    engineRef.current?.startNewRun(checkpointLvl);
+  }, [authUser, hud.gameMode, selectedStartLevel]);
 
   const handleNextLevel = useCallback(() => {
     soundRef.current?.unlock();
@@ -502,6 +660,18 @@ export default function App() {
 
   const handleReturnTitle = useCallback(() => {
     setShopOpen(false);
+    setAudioOpen(false);
+    setLeaderboardOpen(false);
+    setProfileOpen(false);
+    setHeroesOpen(false);
+    setNewsOpen(false);
+    setClubsOpen(false);
+    setFriendsOpen(false);
+    setReviewOpen(false);
+    setResumeAfterShop(false);
+    setActiveShowdownRoomId(null);
+    activeShowdownRoomRef.current = null;
+    engineRef.current?.setShowdownOpponent(null);
     setGameState('TITLE_MENU');
     engineRef.current?.returnToTitle();
   }, []);
@@ -745,6 +915,80 @@ export default function App() {
     engineRef.current?.startClubArenaRun(club.mapId, club.name);
   }, []);
 
+  const handleChallengeFriend = useCallback(
+    async (friendUid: string, friendName: string, mapId: MapId) => {
+      if (!authUser) throw new Error('Log eerst in met Google.');
+      const hostName =
+        progressRef.current.displayName || authUser.displayName?.slice(0, 24) || 'Stokstaart';
+      await createShowdownInvite({
+        hostName,
+        guestUid: friendUid,
+        guestName: friendName,
+        mapId,
+      });
+    },
+    [authUser]
+  );
+
+  const handleAcceptShowdown = useCallback(
+    async (room: ShowdownRoomDoc) => {
+      if (!authUser) return;
+      soundRef.current?.unlock();
+      if (room.status === 'invited') {
+        await acceptShowdownInvite(room.id);
+      }
+      const isHost = room.hostUid === authUser.uid;
+      const oppName = isHost ? room.guestName : room.hostName;
+      activeShowdownRoomRef.current = { ...room, status: 'active' };
+      setActiveShowdownRoomId(room.id);
+      setFriendsOpen(false);
+      setShopOpen(false);
+      setSelectedGameMode('showdown');
+      engineRef.current?.startShowdownRun(room.mapId, oppName, isHost);
+    },
+    [authUser]
+  );
+
+  const handleDeclineShowdown = useCallback(
+    async (roomId: string) => {
+      if (activeShowdownRoomId === roomId) {
+        setActiveShowdownRoomId(null);
+        activeShowdownRoomRef.current = null;
+      }
+      await leaveShowdownRoom(roomId);
+    },
+    [activeShowdownRoomId]
+  );
+
+  const handleInstallApp = useCallback(async () => {
+    if (isAppInstalled) {
+      setInstallTip('Dierenwacht staat al op je apparaat!');
+      return;
+    }
+    const promptEvt = deferredInstallPromptRef.current;
+    if (promptEvt) {
+      try {
+        await promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        if (choice.outcome === 'accepted') {
+          deferredInstallPromptRef.current = null;
+          setCanInstallApp(false);
+          setIsAppInstalled(true);
+          setInstallTip('Gelukt! Dierenwacht wordt geïnstalleerd.');
+        }
+      } catch {
+        setInstallTip('Installeren geannuleerd.');
+      }
+      return;
+    }
+    const ua = navigator.userAgent.toLowerCase();
+    if (/iphone|ipad|ipod/.test(ua)) {
+      setInstallTip('Tik in Safari op Deel (vierkant met pijl) → Zet op beginscherm.');
+    } else {
+      setInstallTip('Open het browsermenu (⋮) en kies "App installeren" of "Toevoegen aan startscherm".');
+    }
+  }, [isAppInstalled]);
+
   const handleSignIn = useCallback(async () => {
     await signInForLeaderboard();
   }, []);
@@ -767,12 +1011,31 @@ export default function App() {
       Digit0: 'night_wolf',
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        if (e.code === 'Escape') target.blur();
+        return;
+      }
       if (e.code === 'KeyM') {
         handleToggleMute();
         return;
       }
       const anyModalOpen =
-        shopOpen || leaderboardOpen || audioOpen || profileOpen || heroesOpen || newsOpen || clubsOpen || friendsOpen;
+        shopOpen ||
+        leaderboardOpen ||
+        audioOpen ||
+        profileOpen ||
+        heroesOpen ||
+        newsOpen ||
+        clubsOpen ||
+        friendsOpen ||
+        reviewOpen;
       if (e.code === 'KeyQ' && (gameState === 'PLAYING' || gameState === 'PAUSED') && !anyModalOpen) {
         handleCycleHero();
         return;
@@ -786,13 +1049,25 @@ export default function App() {
         handleSwitchHero(heroKeys[e.code]);
         return;
       }
-      if (e.code === 'KeyB' && !leaderboardOpen && !profileOpen && !heroesOpen && !newsOpen && !clubsOpen && !friendsOpen && gameState !== 'INTRO_CAPTURE' && gameState !== 'RESCUE_ANIM') {
+      if (
+        e.code === 'KeyB' &&
+        !leaderboardOpen &&
+        !profileOpen &&
+        !heroesOpen &&
+        !newsOpen &&
+        !clubsOpen &&
+        !friendsOpen &&
+        !reviewOpen &&
+        gameState !== 'INTRO_CAPTURE' &&
+        gameState !== 'RESCUE_ANIM'
+      ) {
         if (shopOpen) handleCloseShop();
         else handleOpenShop();
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (profileOpen) setProfileOpen(false);
+        if (reviewOpen) setReviewOpen(false);
+        else if (profileOpen) setProfileOpen(false);
         else if (heroesOpen) setHeroesOpen(false);
         else if (newsOpen) setNewsOpen(false);
         else if (clubsOpen) setClubsOpen(false);
@@ -805,9 +1080,12 @@ export default function App() {
         return;
       }
       if (e.code === 'Enter' && !anyModalOpen) {
-        if (gameState === 'TITLE_MENU' || gameState === 'GAME_OVER') {
+        if (gameState === 'TITLE_MENU') {
           e.preventDefault();
           handleStart();
+        } else if (gameState === 'GAME_OVER') {
+          e.preventDefault();
+          handleRestart();
         } else if (gameState === 'LEVEL_CLEAR') {
           e.preventDefault();
           handleNextLevel();
@@ -826,11 +1104,13 @@ export default function App() {
     newsOpen,
     clubsOpen,
     friendsOpen,
+    reviewOpen,
     handleCloseShop,
     handleCycleHero,
     handleNextLevel,
     handleOpenShop,
     handlePause,
+    handleRestart,
     handleResume,
     handleStart,
     handleSwitchHero,
@@ -917,6 +1197,7 @@ export default function App() {
           onPause={handlePause}
           onOpenShop={handleOpenShop}
           onCycleHero={handleCycleHero}
+          onGoLobby={handleReturnTitle}
         />
       )}
 
@@ -950,16 +1231,26 @@ export default function App() {
         !heroesOpen &&
         !newsOpen &&
         !clubsOpen &&
-        !friendsOpen && (
+        !friendsOpen &&
+        !reviewOpen && (
           <TitleOverlay
             progress={progress}
             selectedStartLevel={selectedStartLevel}
+            selectedGameMode={selectedGameMode}
             equippedHero={progress.equippedHero}
             equippedOutfit={progress.equippedOutfit}
             activeClub={activeClub}
+            pendingShowdownCount={
+              showdownRooms.filter((r) => r.status === 'invited' && authUser && r.guestUid === authUser.uid)
+                .length
+            }
+            canInstallApp={canInstallApp}
+            isAppInstalled={isAppInstalled}
+            installTip={installTip}
             muted={audioSettings.muted}
             isTouchDevice={isTouchDevice}
             onSelectStartLevel={handleSelectStartLevel}
+            onSelectGameMode={setSelectedGameMode}
             onCycleHero={handleCycleHero}
             onStart={handleStart}
             onOpenHeroes={() => {
@@ -972,6 +1263,10 @@ export default function App() {
             onOpenProfile={() => setProfileOpen(true)}
             onOpenShop={handleOpenShop}
             onOpenLeaderboard={() => setLeaderboardOpen(true)}
+            onOpenReview={() => setReviewOpen(true)}
+            onInstallApp={() => {
+              void handleInstallApp();
+            }}
             onOpenAudio={() => setAudioOpen(true)}
             onToggleMute={handleToggleMute}
           />
@@ -989,7 +1284,7 @@ export default function App() {
           onOpenShop={handleOpenShop}
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onOpenAudio={() => setAudioOpen(true)}
-          onRestart={handleStart}
+          onRestart={handleRestart}
           onTitle={handleReturnTitle}
         />
       )}
@@ -1001,13 +1296,15 @@ export default function App() {
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onNextLevel={handleNextLevel}
           onSwitchHero={handleSwitchHero}
+          onTitle={handleReturnTitle}
         />
       )}
 
       {gameState === 'GAME_OVER' && !shopOpen && !audioOpen && !leaderboardOpen && (
         <GameOverOverlay
           hud={hud}
-          onRestart={handleStart}
+          checkpointLevel={Math.max(1, progress.lastCheckpointLevel ?? 1)}
+          onRestart={handleRestart}
           onOpenShop={handleOpenShop}
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onTitle={handleReturnTitle}
@@ -1021,6 +1318,7 @@ export default function App() {
           maxHp={hud.maxHp}
           inRun={gameState === 'PAUSED' || gameState === 'LEVEL_CLEAR'}
           onClose={handleCloseShop}
+          onGoLobby={handleReturnTitle}
           onBuyWeapon={handleBuyWeapon}
           onEquipWeapon={handleEquipWeapon}
           onBuyShield={handleBuyShield}
@@ -1048,6 +1346,7 @@ export default function App() {
           onChange={handleUpdateAudio}
           onTestSfx={() => soundRef.current?.playTestSfx()}
           onClose={() => setAudioOpen(false)}
+          onGoLobby={handleReturnTitle}
         />
       )}
 
@@ -1059,6 +1358,7 @@ export default function App() {
           heroId={hud.heroId}
           outfitId={progress.equippedOutfit}
           onClose={() => setLeaderboardOpen(false)}
+          onGoLobby={handleReturnTitle}
         />
       )}
 
@@ -1067,6 +1367,7 @@ export default function App() {
         user={authUser}
         progress={progress}
         onClose={() => setProfileOpen(false)}
+        onGoLobby={handleReturnTitle}
         onSaveProfile={handleSaveProfile}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
@@ -1082,6 +1383,7 @@ export default function App() {
         }}
         onBuyUpgrade={handleBuyHeroUpgrade}
         onClose={() => setHeroesOpen(false)}
+        onGoLobby={handleReturnTitle}
       />
 
       <NewsModal
@@ -1089,6 +1391,7 @@ export default function App() {
         user={authUser}
         displayName={progress.displayName || authUser?.displayName?.slice(0, 24) || 'Stokstaart'}
         onClose={() => setNewsOpen(false)}
+        onGoLobby={handleReturnTitle}
       />
 
       <ClubsModal
@@ -1100,14 +1403,30 @@ export default function App() {
         onStartClubArena={handleStartClubArena}
         onSignIn={handleSignIn}
         onClose={() => setClubsOpen(false)}
+        onGoLobby={handleReturnTitle}
       />
 
       <FriendsModal
         open={friendsOpen}
         user={authUser}
         progress={progress}
+        selectedMapId={getMapForLevel(selectedStartLevel).id}
+        showdownRooms={showdownRooms}
         onSignIn={handleSignIn}
+        onChallengeFriend={handleChallengeFriend}
+        onAcceptShowdown={handleAcceptShowdown}
+        onDeclineShowdown={handleDeclineShowdown}
         onClose={() => setFriendsOpen(false)}
+        onGoLobby={handleReturnTitle}
+      />
+
+      <ReviewModal
+        open={reviewOpen}
+        user={authUser}
+        progress={progress}
+        onSignIn={handleSignIn}
+        onClose={() => setReviewOpen(false)}
+        onGoLobby={handleReturnTitle}
       />
 
       {showTouchControls && gameState === 'PLAYING' && !shopOpen && !audioOpen && !leaderboardOpen && (

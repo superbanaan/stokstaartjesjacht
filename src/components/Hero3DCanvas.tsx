@@ -167,6 +167,31 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     snoutLen: 0.9,
     bodyScale: [1.06, 1.04, 1.02],
   },
+  sky_griffin: {
+    fur: 0xdbeafe,
+    belly: 0xf8fafc,
+    dark: 0x3b82f6,
+    earInner: 0xfef3c7,
+    nose: 0xf59e0b,
+    eyeRing: 0x60a5fa,
+    tailTip: 0xfbbf24,
+    earScale: [1.05, 1.35, 0.48],
+    snoutLen: 1.2,
+    bodyScale: [1.14, 1.08, 1.08],
+    isBird: true,
+  },
+  eclipse_panther: {
+    fur: 0x261d3a,
+    belly: 0x583b87,
+    dark: 0x110c1c,
+    earInner: 0xa855f7,
+    nose: 0xc084fc,
+    eyeRing: 0x7e22ce,
+    tailTip: 0xf472b6,
+    earScale: [0.95, 1.15, 0.48],
+    snoutLen: 0.96,
+    bodyScale: [1.12, 1.06, 1.05],
+  },
 };
 
 const BIOME_PEDESTAL: Record<MapId, { top: number; rim: number; glow: number; particle: number }> = {
@@ -181,6 +206,8 @@ const BIOME_PEDESTAL: Record<MapId, { top: number; rim: number; glow: number; pa
   bamboo: { top: 0x5f8f54, rim: 0x314d2c, glow: 0x8ce99a, particle: 0xd3f9d8 },
   nightwood: { top: 0x393c61, rim: 0x1d1f36, glow: 0x9775fa, particle: 0xd0bfff },
   crystal: { top: 0x478da8, rim: 0x1c475c, glow: 0x66d9e8, particle: 0xc5f6fa },
+  sky_ruins: { top: 0x9ec5f0, rim: 0x3b598a, glow: 0xfde047, particle: 0xe0f2fe },
+  shadow_citadel: { top: 0x3b2852, rim: 0x1a1026, glow: 0xc084fc, particle: 0xf0abfc },
 };
 
 function createFleeceTexture(): THREE.CanvasTexture {
@@ -528,25 +555,28 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       }
 
       const pal = HERO_PALETTES[hId] ?? HERO_PALETTES.meerkat;
-      const isHoodie = oId === 'grey_hoodie';
+      const isHoodie = oId === 'grey_hoodie' || oId === 'cyber_hoodie';
+      const isCyberHoodie = oId === 'cyber_hoodie';
       const isGolden = oId === 'golden_fur';
       const isShadow = oId === 'shadow_aura';
       const isNeon = oId === 'neon_glow';
       const isEmerald = oId === 'emerald_spirit';
+      const isCloudRobe = oId === 'cloud_robe';
+      const isStarKing = oId === 'star_king';
       const isLava = oId === 'lava_king' || oId === 'volcano_armor';
 
-      const furColor = isGolden ? 0xf2bf3b : isShadow ? 0x241936 : isEmerald ? 0x289e6b : isLava ? 0x2b1d1c : pal.fur;
-      const bellyColor = isGolden ? 0xffe99a : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
-      const darkColor = isGolden ? 0xa37112 : isShadow ? 0x10081c : isEmerald ? 0x104d34 : pal.dark;
+      const furColor = isGolden ? 0xf2bf3b : isStarKing ? 0x1f254f : isShadow ? 0x241936 : isEmerald ? 0x289e6b : isLava ? 0x2b1d1c : pal.fur;
+      const bellyColor = isGolden ? 0xffe99a : isStarKing ? 0x7c8cf8 : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
+      const darkColor = isGolden ? 0xa37112 : isStarKing ? 0x0d1029 : isShadow ? 0x10081c : isEmerald ? 0x104d34 : pal.dark;
 
       const furTex = createFurTexture(furColor, darkColor);
       furTex.anisotropy = maxAniso;
       const furMat = new THREE.MeshStandardMaterial({
         map: furTex,
-        roughness: isGolden ? 0.28 : 0.78,
-        metalness: isGolden ? 0.72 : 0.04,
-        emissive: isShadow ? 0x2f1557 : isNeon ? 0x052e38 : isEmerald ? 0x0b4a30 : isLava ? 0x3b0f05 : 0x000000,
-        emissiveIntensity: isShadow || isNeon || isEmerald || isLava ? 0.55 : 0,
+        roughness: isGolden || isStarKing ? 0.26 : 0.78,
+        metalness: isGolden || isStarKing ? 0.72 : 0.04,
+        emissive: isShadow ? 0x2f1557 : isNeon ? 0x052e38 : isEmerald ? 0x0b4a30 : isLava ? 0x3b0f05 : isStarKing ? 0x312e81 : 0x000000,
+        emissiveIntensity: isShadow || isNeon || isEmerald || isLava || isStarKing ? 0.58 : 0,
       });
 
       const bellyMat = new THREE.MeshStandardMaterial({
@@ -626,14 +656,16 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       fleeceTex.anisotropy = maxAniso;
       const hoodieMat = new THREE.MeshStandardMaterial({
         map: fleeceTex,
-        color: 0x8f959e,
-        roughness: 0.92,
-        metalness: 0.03,
+        color: isCyberHoodie ? 0x626b78 : 0x8f959e,
+        roughness: isCyberHoodie ? 0.65 : 0.92,
+        metalness: isCyberHoodie ? 0.22 : 0.03,
       });
       const orangeAccentMat = new THREE.MeshStandardMaterial({
-        color: 0xff6b1a,
-        roughness: 0.58,
-        metalness: 0.06,
+        color: isCyberHoodie ? 0x22d3ee : 0xff6b1a,
+        roughness: isCyberHoodie ? 0.3 : 0.58,
+        metalness: isCyberHoodie ? 0.25 : 0.06,
+        emissive: isCyberHoodie ? 0x0891b2 : 0x000000,
+        emissiveIntensity: isCyberHoodie ? 0.65 : 0,
       });
       const metalMat = new THREE.MeshStandardMaterial({
         color: 0xdce2e8,
@@ -773,12 +805,14 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
 
       // Flowing cape for Red Cape, Royal, Swamp Cloak
       let cape: THREE.Mesh | undefined;
-      if (oId === 'red_cape' || oId === 'royal' || oId === 'swamp_cloak') {
-        const capeColor = oId === 'royal' ? 0x5c238f : oId === 'swamp_cloak' ? 0x2b5739 : 0xc92a2a;
+      if (oId === 'red_cape' || oId === 'royal' || oId === 'swamp_cloak' || isCloudRobe || isStarKing) {
+        const capeColor = oId === 'royal' ? 0x5c238f : oId === 'swamp_cloak' ? 0x2b5739 : isCloudRobe ? 0xe0f2fe : isStarKing ? 0x312e81 : 0xc92a2a;
         const capeMat = new THREE.MeshStandardMaterial({
           color: capeColor,
-          roughness: 0.78,
+          roughness: isStarKing ? 0.4 : 0.78,
           side: THREE.DoubleSide,
+          emissive: isStarKing ? 0x4338ca : isCloudRobe ? 0x38bdf8 : 0x000000,
+          emissiveIntensity: isStarKing ? 0.35 : isCloudRobe ? 0.16 : 0,
         });
         cape = makeMesh(new THREE.BoxGeometry(0.68, 0.92, 0.04), capeMat);
         cape.position.set(0, -0.05, -0.33);
@@ -921,13 +955,13 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       }
 
       // Headgear outfits
-      if (oId === 'royal' || oId === 'lava_king') {
+      if (oId === 'royal' || oId === 'lava_king' || isStarKing) {
         const goldMat = new THREE.MeshStandardMaterial({
-          color: oId === 'lava_king' ? 0xff9b21 : 0xf5be2a,
+          color: oId === 'lava_king' ? 0xff9b21 : isStarKing ? 0xfde047 : 0xf5be2a,
           metalness: 0.88,
           roughness: 0.18,
-          emissive: oId === 'lava_king' ? 0xff4500 : 0x000000,
-          emissiveIntensity: oId === 'lava_king' ? 0.55 : 0,
+          emissive: oId === 'lava_king' ? 0xff4500 : isStarKing ? 0xf59e0b : 0x000000,
+          emissiveIntensity: oId === 'lava_king' || isStarKing ? 0.55 : 0,
         });
         const crownBand = makeMesh(new THREE.CylinderGeometry(0.22, 0.19, 0.12, 16), goldMat);
         crownBand.position.y = 0.31;
@@ -983,8 +1017,8 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
 
       // Mystical aura ring for premium skins
       let auraRing: THREE.Mesh | undefined;
-      if (isShadow || isNeon || isEmerald || isLava) {
-        const auraColor = isShadow ? 0xa855f7 : isNeon ? 0x22d3ee : isEmerald ? 0x34d399 : 0xff6b2b;
+      if (isShadow || isNeon || isEmerald || isLava || isStarKing || isCyberHoodie || isCloudRobe) {
+        const auraColor = isShadow ? 0xa855f7 : isNeon || isCyberHoodie ? 0x22d3ee : isEmerald ? 0x34d399 : isStarKing ? 0xfde047 : isCloudRobe ? 0xbae6fd : 0xff6b2b;
         auraRing = makeMesh(
           new THREE.TorusGeometry(0.72, 0.024, 8, 36),
           new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.7 }),

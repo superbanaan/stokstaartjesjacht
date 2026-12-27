@@ -21,6 +21,7 @@ import {
   DIFFICULTIES,
   DifficultyId,
   FloatingText,
+  GameMode,
   GameState,
   GrassTuft,
   GroundHazard,
@@ -39,6 +40,7 @@ import {
   PlayerProgress,
   Projectile,
   RescueCage,
+  ShowdownPlayerState,
   SlashEffect,
   TouchInput,
 } from './types';
@@ -99,6 +101,16 @@ export class MeerkatEngine {
   private isClubArena = false;
   private clubName: string | null = null;
   private coopPlayers: ClubCoopPlayer[] = [];
+  private gameMode: GameMode = 'story';
+  private showdownOpponent: ShowdownPlayerState | null = null;
+  private showdownOpponentName: string | null = null;
+  private showdownIsHost = true;
+  private showdownMyKos = 0;
+  private showdownOppKos = 0;
+  private showdownWinner: string | null = null;
+  private showdownHitCooldown = 0;
+  private showdownOppWasZero = false;
+  private showdownRespawnTimer = 0;
 
   private score = 0;
   private level = 1;
@@ -467,6 +479,10 @@ export class MeerkatEngine {
     this.isClubArena = false;
     this.clubName = null;
     this.coopPlayers = [];
+    this.gameMode = 'story';
+    this.showdownOpponent = null;
+    this.showdownOpponentName = null;
+    this.showdownWinner = null;
     this.worldW = Math.max(1560, Math.round(this.width * 1.48));
     this.worldH = Math.max(1120, Math.round(this.height * 1.48));
     this.buildScenery();
@@ -496,6 +512,10 @@ export class MeerkatEngine {
     this.isClubArena = true;
     this.clubName = clubName;
     this.coopPlayers = [];
+    this.gameMode = 'club_arena';
+    this.showdownOpponent = null;
+    this.showdownOpponentName = null;
+    this.showdownWinner = null;
     this.worldW = Math.max(2240, Math.round(this.width * 2.0));
     this.worldH = Math.max(1520, Math.round(this.height * 2.0));
     this.currentMap = map;
@@ -516,6 +536,132 @@ export class MeerkatEngine {
 
     this.meerkat = this.createMeerkat();
     this.beginLevelWithCaptureCutscene(map.startLevel);
+  }
+
+  public startSurvivalRun(startLevel: number = 1): void {
+    this.sound.unlock();
+    this.sound.playStart();
+    this.isClubArena = false;
+    this.clubName = null;
+    this.coopPlayers = [];
+    this.gameMode = 'survival';
+    this.showdownOpponent = null;
+    this.showdownOpponentName = null;
+    this.showdownWinner = null;
+    this.worldW = Math.max(1620, Math.round(this.width * 1.52));
+    this.worldH = Math.max(1180, Math.round(this.height * 1.52));
+    this.buildScenery();
+
+    this.score = 0;
+    this.isNewRecord = false;
+    this.kills = 0;
+    this.combo = 1;
+    this.comboTimer = 0;
+    this.hitStopTimer = 0;
+    this.shakeIntensity = 0;
+    this.lastSavedAnimal = null;
+    this.justUnlockedMap = null;
+    this.justUnlockedHero = null;
+    this.levelRewardBananas = 0;
+    this.levelRewardSkinPoints = 0;
+
+    this.meerkat = this.createMeerkat();
+    this.beginLevelWithCaptureCutscene(startLevel);
+  }
+
+  public startShowdownRun(mapId: MapId, opponentName: string, isHost: boolean): void {
+    this.sound.unlock();
+    this.sound.playStart();
+
+    const map = getMapById(mapId);
+    this.isClubArena = false;
+    this.clubName = null;
+    this.coopPlayers = [];
+    this.gameMode = 'showdown';
+    this.showdownIsHost = isHost;
+    this.showdownOpponentName = opponentName;
+    this.showdownOpponent = null;
+    this.showdownMyKos = 0;
+    this.showdownOppKos = 0;
+    this.showdownWinner = null;
+    this.showdownHitCooldown = 0;
+    this.showdownOppWasZero = false;
+    this.showdownRespawnTimer = 0;
+    this.currentMap = map;
+    this.worldW = 1280;
+    this.worldH = 820;
+    this.level = map.startLevel;
+    this.round = 1;
+    this.enemies = [];
+    this.projectiles = [];
+    this.pickups = [];
+    this.hazards = [];
+    this.slashes = [];
+    this.particles = [];
+    this.texts = [];
+    this.buildScenery();
+
+    this.meerkat = this.createMeerkat();
+    this.meerkat.maxHp = 100;
+    this.meerkat.hp = 100;
+    this.meerkat.x = isHost ? 260 : this.worldW - 260;
+    this.meerkat.y = this.worldH * 0.5;
+    this.meerkat.angle = isHost ? 0 : Math.PI;
+    this.meerkat.invulnTimer = 0.8;
+
+    this.cage = {
+      ...this.cage,
+      x: this.worldW * 0.5,
+      y: -500,
+      unlocked: true,
+      cageDropped: false,
+    };
+
+    this.waveBanner = `Showdown 1v1 · ${opponentName}`;
+    this.waveBannerTimer = 2.8;
+    this.state = 'PLAYING';
+    this.callbacks.onStateChange(this.state, this.getHudSnapshot());
+  }
+
+  public setShowdownOpponent(opp: ShowdownPlayerState | null): void {
+    if (opp && opp.hp <= 0 && !this.showdownOppWasZero && this.gameMode === 'showdown' && !this.showdownWinner) {
+      this.showdownOppWasZero = true;
+      this.showdownMyKos = Math.min(3, this.showdownMyKos + 1);
+      this.sound.playWaveClear();
+      this.spawnText(opp.x, opp.y - 36, 'KO! +1 punt', '#FDE047', 1.35);
+      if (this.showdownMyKos >= 3) {
+        this.showdownWinner = this.progress.displayName || 'Jij';
+        this.waveBanner = `Overwinning! Jij wint 1v1!`;
+        this.waveBannerTimer = 5;
+      }
+      this.emitHud();
+    } else if (opp && opp.hp > 0) {
+      this.showdownOppWasZero = false;
+    }
+    this.showdownOpponent = opp;
+  }
+
+  public getLocalShowdownState(uid: string): ShowdownPlayerState | null {
+    if (this.gameMode !== 'showdown') return null;
+    return {
+      uid,
+      displayName: this.progress.displayName || 'Speler',
+      heroId: this.getActiveHero().id,
+      outfitId: this.progress.equippedOutfit,
+      x: this.meerkat.x,
+      y: this.meerkat.y,
+      angle: this.meerkat.angle,
+      hp: Math.max(0, Math.round(this.meerkat.hp)),
+      maxHp: this.meerkat.maxHp,
+      kos: this.showdownMyKos,
+      attacking: this.meerkat.attackAnimTimer > 0.04,
+      updatedAtMs: Date.now(),
+    };
+  }
+
+  public endShowdownMatch(winnerName: string): void {
+    this.showdownWinner = winnerName;
+    this.emitHud();
   }
 
   public setCoopPlayers(players: ClubCoopPlayer[]): void {
@@ -747,6 +893,9 @@ export class MeerkatEngine {
     this.progress.bananas += reward;
     this.progress.skinPoints = (this.progress.skinPoints ?? 0) + spReward;
 
+    // Save checkpoint at the rescued animal so Game Over respawns right here!
+    this.progress.lastCheckpointLevel = Math.max(1, this.level);
+
     // Check if clearing this level unlocks a NEW MAP and NEW PLAYABLE HERO!
     const nextLevel = this.level + 1;
     const prevHighest = this.progress.highestLevel;
@@ -859,6 +1008,10 @@ export class MeerkatEngine {
     this.isClubArena = false;
     this.clubName = null;
     this.coopPlayers = [];
+    this.gameMode = 'story';
+    this.showdownOpponent = null;
+    this.showdownOpponentName = null;
+    this.showdownWinner = null;
     this.keys.clear();
     this.mouseDown = false;
     this.waveBanner = null;
@@ -1083,8 +1236,21 @@ export class MeerkatEngine {
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
     const code = e.code;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+    if (
+      this.state !== 'TITLE_MENU' &&
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)
+    ) {
       e.preventDefault();
     }
     if ((this.state === 'INTRO_CAPTURE' || this.state === 'RESCUE_ANIM') && (code === 'Space' || code === 'Enter')) {
@@ -1263,8 +1429,45 @@ export class MeerkatEngine {
       }
     }
 
-    if (this.enemies.length === 0) {
-      if (this.round < ROUNDS_PER_ANIMAL) {
+    if (this.gameMode === 'showdown') {
+      // Friend-only 1v1 Showdown duel update (no AI bots!)
+      this.showdownHitCooldown = Math.max(0, this.showdownHitCooldown - dt);
+      if (this.showdownRespawnTimer > 0) {
+        this.showdownRespawnTimer -= dt;
+        if (this.showdownRespawnTimer <= 0 && !this.showdownWinner) {
+          this.meerkat.hp = this.meerkat.maxHp;
+          this.meerkat.x = this.showdownIsHost ? 240 : this.worldW - 240;
+          this.meerkat.y = this.worldH * 0.5;
+          this.meerkat.invulnTimer = 1.0;
+          this.emitHud();
+        }
+      } else if (this.showdownOpponent && !this.showdownWinner) {
+        const opp = this.showdownOpponent;
+        if (opp.attacking && opp.hp > 0 && this.showdownHitCooldown <= 0 && this.meerkat.invulnTimer <= 0) {
+          if (dist(this.meerkat.x, this.meerkat.y, opp.x, opp.y) < 88) {
+            this.showdownHitCooldown = 0.45;
+            const dmg = 20;
+            this.meerkat.hp = Math.max(0, this.meerkat.hp - dmg);
+            this.shakeIntensity = Math.max(this.shakeIntensity, 8);
+            this.sound.playPlayerHurt();
+            this.spawnText(this.meerkat.x, this.meerkat.y - 32, `-${dmg}`, '#F87171', 1.1);
+            if (this.meerkat.hp <= 0) {
+              this.showdownOppKos = Math.min(3, this.showdownOppKos + 1);
+              this.spawnText(this.meerkat.x, this.meerkat.y - 44, 'Neer!', '#FCA5A5', 1.3);
+              if (this.showdownOppKos >= 3) {
+                this.showdownWinner = opp.displayName;
+                this.waveBanner = `${opp.displayName} wint het duel!`;
+                this.waveBannerTimer = 5;
+              } else {
+                this.showdownRespawnTimer = 1.2;
+              }
+            }
+            this.emitHud();
+          }
+        }
+      }
+    } else if (this.enemies.length === 0) {
+      if (this.gameMode === 'survival' || this.round < ROUNDS_PER_ANIMAL) {
         if (this.roundPauseTimer <= 0) {
           this.roundPauseTimer = 1.65;
           this.cage.wobble = 1.0;
@@ -1272,16 +1475,16 @@ export class MeerkatEngine {
           this.sound.playWaveClear();
           const bonusBananas = 12 + this.level * 2;
           this.progress.bananas += bonusBananas;
-          if (this.progress.regenLevel > 0 && this.meerkat.hp < this.meerkat.maxHp && this.round === 2) {
+          if (this.progress.regenLevel > 0 && this.meerkat.hp < this.meerkat.maxHp && this.round % 2 === 0) {
             const healAmt = 1;
             this.meerkat.hp = Math.min(this.meerkat.maxHp, this.meerkat.hp + healAmt);
             this.spawnText(this.meerkat.x, this.meerkat.y - 38, `+${healAmt} leven`, '#84E3B0', 1.0);
           }
           this.spawnPickup('banana_bunch', 10);
           this.spawnText(
-            this.cage.x,
-            this.cage.y - this.cage.radius - 26,
-            `Ronde ${this.round} klaar! +${bonusBananas} bananen`,
+            this.meerkat.x,
+            this.meerkat.y - 46,
+            `Golf ${this.round} klaar! +${bonusBananas} bananen`,
             '#FFE066',
             1.15
           );
@@ -1289,6 +1492,9 @@ export class MeerkatEngine {
         } else {
           this.roundPauseTimer -= dt;
           if (this.roundPauseTimer <= 0) {
+            if (this.gameMode === 'survival') {
+              this.level = Math.min(130, this.level + (this.round % 2 === 0 ? 1 : 0));
+            }
             this.startRound(this.round + 1);
           }
         }
@@ -3013,6 +3219,13 @@ export class MeerkatEngine {
       cutsceneText: this.cutsceneText,
       isClubArena: this.isClubArena,
       clubName: this.clubName,
+      gameMode: this.gameMode,
+      showdownOpponentName: this.showdownOpponentName,
+      showdownMyKos: this.showdownMyKos,
+      showdownOppKos: this.showdownOppKos,
+      showdownOppHp: this.showdownOpponent?.hp ?? 100,
+      showdownOppMaxHp: this.showdownOpponent?.maxHp ?? 100,
+      showdownWinner: this.showdownWinner,
     };
   }
 
@@ -4382,9 +4595,53 @@ export class MeerkatEngine {
   }
 
   private drawCoopPlayers(ctx: CanvasRenderingContext2D): void {
-    if (!this.isClubArena || this.coopPlayers.length === 0) return;
     const bareWeapon = getWeaponById('claws');
     const noShield = getShieldById('none');
+
+    // Render real remote 1v1 Showdown opponent (never a fake AI bot)
+    if (this.gameMode === 'showdown' && this.showdownOpponent && this.showdownOpponent.hp > 0) {
+      const opp = this.showdownOpponent;
+      ctx.save();
+      ctx.translate(opp.x, opp.y);
+
+      ctx.strokeStyle = opp.attacking ? '#FB923C' : 'rgba(248, 113, 113, 0.85)';
+      ctx.lineWidth = opp.attacking ? 4 : 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, opp.attacking ? 34 : 24, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.rotate(opp.angle);
+      drawHeroTopDown(
+        ctx,
+        opp.heroId,
+        opp.outfitId,
+        bareWeapon,
+        noShield,
+        false,
+        this.elapsed * 9,
+        this.elapsed * 5,
+        opp.attacking ? 0.14 : 0,
+        1
+      );
+      ctx.restore();
+
+      // HP bar + name tag
+      ctx.fillStyle = 'rgba(15, 10, 8, 0.82)';
+      ctx.fillRect(-26, -42, 52, 6);
+      const hpRatio = Math.max(0, Math.min(1, opp.hp / Math.max(1, opp.maxHp)));
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-25, -41, 50 * hpRatio, 4);
+
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FECACA';
+      ctx.fillText(opp.displayName, 0, -48);
+      ctx.restore();
+      return;
+    }
+
+    if (!this.isClubArena || this.coopPlayers.length === 0) return;
     for (const mate of this.coopPlayers) {
       ctx.save();
       ctx.translate(mate.x, mate.y);

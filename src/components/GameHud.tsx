@@ -1,4 +1,4 @@
-import { Flame, Heart, Pause, Shield, ShoppingBag, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
+import { Flame, Heart, Home, Pause, Shield, ShoppingBag, SlidersHorizontal, Swords, Volume2, VolumeX } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 import { BananaIcon } from './BananaIcon';
 import { HeroAvatar } from './HeroAvatar';
@@ -11,6 +11,7 @@ interface GameHudProps {
   onPause: () => void;
   onOpenShop: () => void;
   onCycleHero: () => void;
+  onGoLobby: () => void;
 }
 
 export function GameHud({
@@ -21,6 +22,7 @@ export function GameHud({
   onPause,
   onOpenShop,
   onCycleHero,
+  onGoLobby,
 }: GameHudProps) {
   const canSwitch = hud.unlockedHeroes.length > 1;
   const bossRatio = hud.bossMaxHp > 0 ? Math.max(0, Math.min(1, hud.bossHp / hud.bossMaxHp)) : 0;
@@ -79,29 +81,60 @@ export function GameHud({
           )}
         </div>
 
-        {/* Center: Map, Round & Animal */}
+        {/* Center: Map, Mode, Round & Animal */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          <div className="hidden lg:block text-xs font-medium text-[#FFF8EB]/78 whitespace-nowrap">
-            {hud.mapName}
-          </div>
-          <span className="text-[#FFF8EB]/30 text-xs hidden lg:inline" aria-hidden="true">
-            ·
-          </span>
-          <div className="text-xs sm:text-sm font-semibold text-[#FFF8EB] whitespace-nowrap">
-            Ronde {hud.round}/{hud.totalRounds}
-          </div>
-          <span className="text-[#FFF8EB]/30 text-xs hidden sm:inline" aria-hidden="true">
-            ·
-          </span>
-          <div className="hidden sm:block text-xs text-[#FFF8EB]/88 whitespace-nowrap">
-            {hud.animalName}
-          </div>
-          <span className="text-[#FFF8EB]/30 text-xs hidden md:inline" aria-hidden="true">
-            ·
-          </span>
-          <div className="hidden md:block font-mono-num text-xs text-[#FFE394] whitespace-nowrap">
-            Nog {hud.enemiesRemaining}
-          </div>
+          {hud.gameMode === 'showdown' ? (
+            <div className="flex items-center gap-2 rounded-lg border border-orange-400/50 bg-[#2d170b]/90 px-3 py-1 text-xs font-black text-amber-100 shadow">
+              <Swords className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+              <span className="text-emerald-300">Jij {hud.showdownMyKos ?? 0}</span>
+              <span className="text-amber-300/60">–</span>
+              <span className="text-orange-300">
+                {hud.showdownOppKos ?? 0} {hud.showdownOpponentName ?? 'Vriend'}
+              </span>
+            </div>
+          ) : hud.gameMode === 'survival' ? (
+            <>
+              <div className="hidden lg:block text-xs font-medium text-[#FFF8EB]/78 whitespace-nowrap">
+                {hud.mapName}
+              </div>
+              <span className="text-[#FFF8EB]/30 text-xs hidden lg:inline" aria-hidden="true">
+                ·
+              </span>
+              <div className="text-xs sm:text-sm font-black text-[#FFE14D] whitespace-nowrap">
+                Overleving · Golf {hud.round}
+              </div>
+              <span className="text-[#FFF8EB]/30 text-xs hidden md:inline" aria-hidden="true">
+                ·
+              </span>
+              <div className="hidden md:block font-mono-num text-xs text-[#FFE394] whitespace-nowrap">
+                Nog {hud.enemiesRemaining}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="hidden lg:block text-xs font-medium text-[#FFF8EB]/78 whitespace-nowrap">
+                {hud.mapName}
+              </div>
+              <span className="text-[#FFF8EB]/30 text-xs hidden lg:inline" aria-hidden="true">
+                ·
+              </span>
+              <div className="text-xs sm:text-sm font-semibold text-[#FFF8EB] whitespace-nowrap">
+                Ronde {hud.round}/{hud.totalRounds}
+              </div>
+              <span className="text-[#FFF8EB]/30 text-xs hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <div className="hidden sm:block text-xs text-[#FFF8EB]/88 whitespace-nowrap">
+                {hud.animalName}
+              </div>
+              <span className="text-[#FFF8EB]/30 text-xs hidden md:inline" aria-hidden="true">
+                ·
+              </span>
+              <div className="hidden md:block font-mono-num text-xs text-[#FFE394] whitespace-nowrap">
+                Nog {hud.enemiesRemaining}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Right: Quick Hero Switch, Bananas, Shop, Audio, Mute & Pause */}
@@ -135,6 +168,17 @@ export function GameHud({
 
           <button
             type="button"
+            onClick={onGoLobby}
+            aria-label="Terug naar lobby"
+            title="Terug naar lobby"
+            className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-md bg-[#E8711A]/25 hover:bg-[#E8711A]/40 border border-[#E8711A]/45 text-xs font-bold text-[#FFE9C7] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Home className="w-3.5 h-3.5 text-[#FFC58F]" />
+            <span className="hidden sm:inline">Lobby</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenAudio}
             aria-label="Geluid instellen"
             className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 items-center justify-center rounded-md text-[#FFF8EB]/85 hover:text-[#FFF8EB] hover:bg-[#FFF8EB]/12 transition-colors cursor-pointer shrink-0"
@@ -161,6 +205,36 @@ export function GameHud({
           </button>
         </div>
       </div>
+
+      {/* Active Showdown Opponent Health Bar */}
+      {hud.gameMode === 'showdown' && (hud.showdownOppMaxHp ?? 0) > 0 && (
+        <div className="mt-1 w-full max-w-sm px-4">
+          <div className="rounded-lg bg-[#21120A]/88 border border-orange-400/50 px-3.5 py-2 shadow-lg">
+            <div className="flex items-center justify-between text-xs font-bold text-orange-300 mb-1">
+              <span>{hud.showdownOpponentName ?? 'Tegenstander'}</span>
+              <span className="font-mono-num text-[#FFF8EB]">
+                {Math.max(0, hud.showdownOppHp ?? 0)}/{hud.showdownOppMaxHp}
+              </span>
+            </div>
+            <div className="w-full h-2 bg-[#FFF8EB]/18 rounded-sm overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#E8711A] to-[#FFD54F] transition-all duration-100"
+                style={{
+                  width: `${Math.max(
+                    0,
+                    Math.min(100, Math.round(((hud.showdownOppHp ?? 0) / (hud.showdownOppMaxHp || 1)) * 100))
+                  )}%`,
+                }}
+              />
+            </div>
+            {hud.showdownWinner && (
+              <div className="mt-1.5 text-center text-xs font-black text-amber-300">
+                Winnaar: {hud.showdownWinner}!
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Active Boss Health Bar */}
       {hud.bossName && hud.bossMaxHp > 0 && (

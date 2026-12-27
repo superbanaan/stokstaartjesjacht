@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Circle,
   Crown,
+  Home,
   LogIn,
   LogOut,
   MapPin,
@@ -42,6 +43,7 @@ interface ClubsModalProps {
   onStartClubArena: (club: ClubDoc) => void;
   onSignIn: () => Promise<void>;
   onClose: () => void;
+  onGoLobby?: () => void;
 }
 
 const ACCENT_OPTIONS = ['#EA580C', '#16A34A', '#2563EB', '#9333EA', '#E11D48', '#0891B2'];
@@ -55,6 +57,7 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
   onStartClubArena,
   onSignIn,
   onClose,
+  onGoLobby,
 }) => {
   const [clubs, setClubs] = useState<ClubDoc[]>([]);
   const [loading, setLoading] = useState(false);
@@ -237,14 +240,24 @@ export const ClubsModal: React.FC<ClubsModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
-            aria-label="Sluiten"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onGoLobby ?? onClose}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/30 bg-[#3a2617] px-3 py-2 text-xs font-black text-amber-100 hover:bg-[#4b311e] cursor-pointer"
+              aria-label="Naar lobby"
+            >
+              <Home size={14} /> Lobby
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
+              aria-label="Sluiten"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}

@@ -43,7 +43,9 @@ service cloud.firestore {
         'sea_turtle',
         'panda',
         'night_wolf',
-        'crystal_lynx'
+        'crystal_lynx',
+        'sky_griffin',
+        'eclipse_panther'
       ];
     }
 
@@ -59,7 +61,9 @@ service cloud.firestore {
         'ocean',
         'bamboo',
         'nightwood',
-        'crystal'
+        'crystal',
+        'sky_ruins',
+        'shadow_citadel'
       ];
     }
 
@@ -76,16 +80,20 @@ service cloud.firestore {
         'volcano_armor',
         'samurai',
         'royal',
+        'cloud_robe',
+        'cyber_hoodie',
         'golden_fur',
         'shadow_aura',
         'neon_glow',
         'emerald_spirit',
-        'lava_king'
+        'lava_king',
+        'star_king'
       ];
     }
 
     function isValidIconId(iconId) {
       return iconId is string && iconId in [
+        'hoodie_meerkat',
         'meerkat',
         'crown',
         'shield',
@@ -97,7 +105,12 @@ service cloud.firestore {
         'banana',
         'bolt',
         'compass',
-        'star'
+        'star',
+        'phoenix',
+        'dragon',
+        'trident',
+        'trophy',
+        'diamond'
       ];
     }
 
@@ -142,7 +155,7 @@ service cloud.firestore {
         && data.score <= 50000000
         && data.highestLevel is int
         && data.highestLevel >= 1
-        && data.highestLevel <= 110
+        && data.highestLevel <= 130
         && data.kills is int
         && data.kills >= 0
         && data.kills <= 100000
@@ -231,7 +244,7 @@ service cloud.firestore {
         && isValidOutfitId(data.outfitId)
         && data.highestLevel is int
         && data.highestLevel >= 1
-        && data.highestLevel <= 110
+        && data.highestLevel <= 130
         && data.highScore is int
         && data.highScore >= 0
         && data.highScore <= 50000000
@@ -319,12 +332,10 @@ service cloud.firestore {
     }
 
     match /news/{postId} {
-      // Everyone can read news announcements
       allow get: if isValidId(postId);
       allow list: if resource.data.createdAt is timestamp
         && request.query.limit <= 25;
 
-      // Exclusively daan123456780@gmail.com may create, update, or delete news
       allow create: if isNewsAdmin()
         && isValidId(postId)
         && isValidNewsPost(incoming())
@@ -347,6 +358,195 @@ service cloud.firestore {
 
       allow delete: if isNewsAdmin()
         && isValidId(postId);
+    }
+
+    // ==================== PLAYER REVIEWS (1-5 STARS) ====================
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'iconId',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'iconId',
+          'rating',
+          'comment',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 24
+        && isValidIconId(data.iconId)
+        && data.rating is int
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.comment is string
+        && data.comment.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /reviews/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if resource.data.rating >= 1
+        && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidReview(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidReview(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'iconId',
+          'rating',
+          'comment',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(uid)
+        && uid == request.auth.uid;
+    }
+
+    // ==================== FRIEND-ONLY 1v1 SHOWDOWN ROOMS ====================
+    function isValidShowdownPlayerState(st) {
+      return st == null || (
+        st is map
+        && st.keys().hasAll([
+          'uid',
+          'displayName',
+          'heroId',
+          'outfitId',
+          'x',
+          'y',
+          'angle',
+          'hp',
+          'maxHp',
+          'kos',
+          'attacking',
+          'updatedAtMs'
+        ])
+        && st.keys().hasOnly([
+          'uid',
+          'displayName',
+          'heroId',
+          'outfitId',
+          'x',
+          'y',
+          'angle',
+          'hp',
+          'maxHp',
+          'kos',
+          'attacking',
+          'updatedAtMs'
+        ])
+        && isValidId(st.uid)
+        && st.displayName is string && st.displayName.size() >= 2 && st.displayName.size() <= 24
+        && isValidHeroId(st.heroId)
+        && isValidOutfitId(st.outfitId)
+        && st.x is number && st.x >= 0 && st.x <= 2000
+        && st.y is number && st.y >= 0 && st.y <= 1500
+        && st.angle is number && st.angle >= -10 && st.angle <= 10
+        && st.hp is number && st.hp >= 0 && st.hp <= 200
+        && st.maxHp is number && st.maxHp >= 1 && st.maxHp <= 200
+        && st.kos is int && st.kos >= 0 && st.kos <= 10
+        && st.attacking is bool
+        && st.updatedAtMs is number
+      );
+    }
+
+    function isValidShowdownRoom(data) {
+      return data.keys().hasAll([
+          'hostUid',
+          'guestUid',
+          'hostName',
+          'guestName',
+          'mapId',
+          'status',
+          'winnerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hostUid',
+          'guestUid',
+          'hostName',
+          'guestName',
+          'mapId',
+          'status',
+          'winnerUid',
+          'hostState',
+          'guestState',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.hostUid)
+        && isValidId(data.guestUid)
+        && data.hostUid != data.guestUid
+        && data.hostName is string && data.hostName.size() >= 2 && data.hostName.size() <= 24
+        && data.guestName is string && data.guestName.size() >= 2 && data.guestName.size() <= 24
+        && isValidMapId(data.mapId)
+        && data.status is string && data.status in ['invited', 'active', 'finished']
+        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && (!('hostState' in data) || isValidShowdownPlayerState(data.hostState))
+        && (!('guestState' in data) || isValidShowdownPlayerState(data.guestState))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /showdownRooms/{roomId} {
+      allow get: if isVerifiedUser()
+        && isValidId(roomId)
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid)
+        && request.query.limit <= 20;
+
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidShowdownRoom(incoming())
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'invited'
+        && incoming().winnerUid == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid)
+        && isValidShowdownRoom(incoming())
+        && incoming().hostUid == existing().hostUid
+        && incoming().guestUid == existing().guestUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().hostUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['hostState', 'status', 'winnerUid', 'updatedAt']))
+          || (existing().guestUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['guestState', 'status', 'winnerUid', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(roomId)
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
     }
 
     // ==================== CLUBS & CO-OP ARENAS ====================
@@ -451,7 +651,6 @@ service cloud.firestore {
         && isValidId(clubId)
         && existing().ownerUid == request.auth.uid;
 
-      // Club Members
       function isValidMember(data) {
         return data.keys().hasAll([
             'uid',
@@ -529,7 +728,6 @@ service cloud.firestore {
           && (uid == request.auth.uid || isClubOwner(clubId));
       }
 
-      // Club Chat Messages (strictly member-only!)
       function isValidClubMessage(data) {
         return data.keys().hasAll(['uid', 'displayName', 'text', 'createdAt'])
           && data.keys().hasOnly(['uid', 'displayName', 'text', 'createdAt'])
@@ -559,7 +757,6 @@ service cloud.firestore {
           && (isClubOwner(clubId) || (isClubMember(clubId) && existing().uid == request.auth.uid));
       }
 
-      // Club Live Co-op Presence (strictly member-only!)
       function isValidPresence(data) {
         return data.keys().hasAll([
             'uid',

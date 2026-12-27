@@ -23,6 +23,7 @@ import {
   HeroId,
   MapId,
   OutfitId,
+  ShowdownPlayerState,
 } from '../game/types';
 import { auth, db } from './config';
 import { handleFirestoreError, OperationType, sanitizeDisplayName } from './leaderboard';
@@ -115,6 +116,7 @@ export interface FriendRequestDoc {
 }
 
 const VALID_ICONS = new Set<string>([
+  'hoodie_meerkat',
   'meerkat',
   'crown',
   'shield',
@@ -127,6 +129,11 @@ const VALID_ICONS = new Set<string>([
   'bolt',
   'compass',
   'star',
+  'phoenix',
+  'dragon',
+  'trident',
+  'trophy',
+  'diamond',
 ]);
 
 const VALID_HEROES = new Set<string>([
@@ -141,6 +148,8 @@ const VALID_HEROES = new Set<string>([
   'panda',
   'night_wolf',
   'crystal_lynx',
+  'sky_griffin',
+  'eclipse_panther',
 ]);
 
 const VALID_OUTFITS = new Set<string>([
@@ -155,11 +164,14 @@ const VALID_OUTFITS = new Set<string>([
   'volcano_armor',
   'samurai',
   'royal',
+  'cloud_robe',
+  'cyber_hoodie',
   'golden_fur',
   'shadow_aura',
   'neon_glow',
   'emerald_spirit',
   'lava_king',
+  'star_king',
 ]);
 
 const VALID_MAPS = new Set<string>([
@@ -174,6 +186,8 @@ const VALID_MAPS = new Set<string>([
   'bamboo',
   'nightwood',
   'crystal',
+  'sky_ruins',
+  'shadow_citadel',
 ]);
 
 const VALID_CATEGORIES = new Set<string>(['Update', 'Nieuw', 'Event', 'Belangrijk']);
@@ -270,7 +284,7 @@ export async function syncPublicProfile(input: {
   const cleanTitle = safeTitle(input.titleId);
   const cleanHero = safeHero(input.heroId);
   const cleanOutfit = safeOutfit(input.outfitId);
-  const cleanLevel = clampInt(input.highestLevel, 1, 110);
+  const cleanLevel = clampInt(input.highestLevel, 1, 130);
   const cleanScore = clampInt(input.highScore, 0, 50000000);
   const cleanClub = (input.clubId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const friendCode = deriveFriendCode(uid);
@@ -1081,3 +1095,351 @@ export async function removeFriendRequest(reqId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ==================== PLAYER REVIEWS (1-5 STARS) ====================
+
+export interface ReviewDoc {
+  uid: string;
+  displayName: string;
+  iconId: AvatarIconId;
+  rating: number;
+  comment: string;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+}
+
+function mapReview(id: string, data: Record<string, unknown>): ReviewDoc {
+  return {
+    uid: typeof data.uid === 'string' ? data.uid : id,
+    displayName: typeof data.displayName === 'string' ? data.displayName : 'Stokstaart',
+    iconId: safeIcon(data.iconId),
+    rating: clampInt(typeof data.rating === 'number' ? data.rating : 5, 1, 5),
+    comment: typeof data.comment === 'string' ? data.comment : '',
+    createdAt: data.createdAt instanceof Timestamp ? data.createdAt.toDate() : null,
+    updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt.toDate() : null,
+  };
+}
+
+export async function fetchReviews(maxCount: number = 40): Promise<ReviewDoc[]> {
+  try {
+    const q = query(
+      collection(db, 'reviews'),
+      where('rating', '>=', 1),
+      limit(clampInt(maxCount, 1, 50))
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => mapReview(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'reviews');
+  }
+}
+
+export async function submitReview(input: {
+  displayName: string;
+  iconId: AvatarIconId;
+  rating: number;
+  comment: string;
+}): Promise<ReviewDoc> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Log eerst in met Google om een review te plaatsen.');
+  const path = `reviews/${user.uid}`;
+  const docRef = doc(db, 'reviews', user.uid);
+  const cleanName = sanitizeDisplayName(input.displayName);
+  const cleanIcon = safeIcon(input.iconId);
+  const cleanRating = clampInt(input.rating, 1, 5);
+  const cleanComment = input.comment.trim().slice(0, 600);
+
+  let snap;
+  try {
+    snap = await getDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  try {
+    if (!snap.exists()) {
+      await setDoc(docRef, {
+        uid: user.uid,
+        displayName: cleanName,
+        iconId: cleanIcon,
+        rating: cleanRating,
+        comment: cleanComment,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(docRef, {
+        displayName: cleanName,
+        iconId: cleanIcon,
+        rating: cleanRating,
+        comment: cleanComment,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      uid: user.uid,
+      displayName: cleanName,
+      iconId: cleanIcon,
+      rating: cleanRating,
+      comment: cleanComment,
+      updatedAt: new Date(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, snap.exists() ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMyReview(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = `reviews/${user.uid}`;
+  try {
+    await deleteDoc(doc(db, 'reviews', user.uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ==================== FRIEND-ONLY 1v1 SHOWDOWN ROOMS ====================
+
+export interface ShowdownRoomDoc {
+  id: string;
+  hostUid: string;
+  guestUid: string;
+  hostName: string;
+  guestName: string;
+  mapId: MapId;
+  status: 'invited' | 'active' | 'finished';
+  winnerUid: string;
+  hostState: ShowdownPlayerState | null;
+  guestState: ShowdownPlayerState | null;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+}
+
+function mapShowdownState(raw: unknown): ShowdownPlayerState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.uid !== 'string') return null;
+  return {
+    uid: o.uid,
+    displayName: typeof o.displayName === 'string' ? o.displayName : 'Speler',
+    heroId: safeHero(o.heroId),
+    outfitId: safeOutfit(o.outfitId),
+    x: typeof o.x === 'number' ? o.x : 640,
+    y: typeof o.y === 'number' ? o.y : 410,
+    angle: typeof o.angle === 'number' ? o.angle : 0,
+    hp: typeof o.hp === 'number' ? o.hp : 100,
+    maxHp: typeof o.maxHp === 'number' ? o.maxHp : 100,
+    kos: typeof o.kos === 'number' ? o.kos : 0,
+    attacking: Boolean(o.attacking),
+    updatedAtMs: typeof o.updatedAtMs === 'number' ? o.updatedAtMs : Date.now(),
+  };
+}
+
+function mapShowdownRoom(id: string, data: Record<string, unknown>): ShowdownRoomDoc {
+  const statusRaw = data.status;
+  const status: 'invited' | 'active' | 'finished' =
+    statusRaw === 'active' || statusRaw === 'finished' ? statusRaw : 'invited';
+  return {
+    id,
+    hostUid: typeof data.hostUid === 'string' ? data.hostUid : '',
+    guestUid: typeof data.guestUid === 'string' ? data.guestUid : '',
+    hostName: typeof data.hostName === 'string' ? data.hostName : 'Host',
+    guestName: typeof data.guestName === 'string' ? data.guestName : 'Vriend',
+    mapId: safeMap(data.mapId),
+    status,
+    winnerUid: typeof data.winnerUid === 'string' ? data.winnerUid : '',
+    hostState: mapShowdownState(data.hostState),
+    guestState: mapShowdownState(data.guestState),
+    createdAt: data.createdAt instanceof Timestamp ? data.createdAt.toDate() : null,
+    updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt.toDate() : null,
+  };
+}
+
+export async function createShowdownInvite(input: {
+  hostName: string;
+  guestUid: string;
+  guestName: string;
+  mapId: MapId;
+}): Promise<ShowdownRoomDoc> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Log eerst in met Google om een vriend uit te dagen.');
+  if (input.guestUid === user.uid) throw new Error('Je kunt jezelf niet uitdagen.');
+  const roomId = safeDocId('sd');
+  const path = `showdownRooms/${roomId}`;
+  const cleanHost = sanitizeDisplayName(input.hostName);
+  const cleanGuest = sanitizeDisplayName(input.guestName);
+  const cleanMap = safeMap(input.mapId);
+  try {
+    await setDoc(doc(db, 'showdownRooms', roomId), {
+      hostUid: user.uid,
+      guestUid: input.guestUid,
+      hostName: cleanHost,
+      guestName: cleanGuest,
+      mapId: cleanMap,
+      status: 'invited',
+      winnerUid: '',
+      hostState: null,
+      guestState: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: roomId,
+      hostUid: user.uid,
+      guestUid: input.guestUid,
+      hostName: cleanHost,
+      guestName: cleanGuest,
+      mapId: cleanMap,
+      status: 'invited',
+      winnerUid: '',
+      hostState: null,
+      guestState: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeMyShowdownRooms(
+  onData: (rooms: ShowdownRoomDoc[]) => void
+): Unsubscribe {
+  const user = auth.currentUser;
+  if (!user) {
+    onData([]);
+    return () => {};
+  }
+  let hostRooms: ShowdownRoomDoc[] = [];
+  let guestRooms: ShowdownRoomDoc[] = [];
+  const emit = () => {
+    const merged = new Map<string, ShowdownRoomDoc>();
+    for (const r of hostRooms) merged.set(r.id, r);
+    for (const r of guestRooms) merged.set(r.id, r);
+    const list = Array.from(merged.values()).sort(
+      (a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0)
+    );
+    onData(list);
+  };
+  const qHost = query(
+    collection(db, 'showdownRooms'),
+    where('hostUid', '==', user.uid),
+    limit(10)
+  );
+  const qGuest = query(
+    collection(db, 'showdownRooms'),
+    where('guestUid', '==', user.uid),
+    limit(10)
+  );
+  const u1 = onSnapshot(
+    qHost,
+    (snap) => {
+      hostRooms = snap.docs.map((d) => mapShowdownRoom(d.id, d.data() as Record<string, unknown>));
+      emit();
+    },
+    (err) => console.warn('Showdown host rooms skipped', err)
+  );
+  const u2 = onSnapshot(
+    qGuest,
+    (snap) => {
+      guestRooms = snap.docs.map((d) => mapShowdownRoom(d.id, d.data() as Record<string, unknown>));
+      emit();
+    },
+    (err) => console.warn('Showdown guest rooms skipped', err)
+  );
+  return () => {
+    u1();
+    u2();
+  };
+}
+
+export function subscribeShowdownRoom(
+  roomId: string,
+  onData: (room: ShowdownRoomDoc | null) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'showdownRooms', roomId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapShowdownRoom(snap.id, snap.data() as Record<string, unknown>));
+    },
+    (err) => console.warn('Showdown room sync warning', err)
+  );
+}
+
+export async function acceptShowdownInvite(roomId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = `showdownRooms/${roomId}`;
+  try {
+    await updateDoc(doc(db, 'showdownRooms', roomId), {
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function publishShowdownState(
+  roomId: string,
+  isHost: boolean,
+  state: ShowdownPlayerState
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const safePayload: ShowdownPlayerState = {
+    uid: user.uid,
+    displayName: sanitizeDisplayName(state.displayName),
+    heroId: safeHero(state.heroId),
+    outfitId: safeOutfit(state.outfitId),
+    x: Math.max(0, Math.min(2000, Math.round(state.x))),
+    y: Math.max(0, Math.min(1500, Math.round(state.y))),
+    angle: Math.max(-10, Math.min(10, Number(state.angle.toFixed(2)))),
+    hp: Math.max(0, Math.min(200, Math.round(state.hp))),
+    maxHp: Math.max(1, Math.min(200, Math.round(state.maxHp))),
+    kos: clampInt(state.kos, 0, 10),
+    attacking: Boolean(state.attacking),
+    updatedAtMs: Date.now(),
+  };
+  try {
+    await updateDoc(doc(db, 'showdownRooms', roomId), {
+      [isHost ? 'hostState' : 'guestState']: safePayload,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Showdown state sync skipped', err);
+  }
+}
+
+export async function finishShowdownRoom(roomId: string, winnerUid: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    await updateDoc(doc(db, 'showdownRooms', roomId), {
+      status: 'finished',
+      winnerUid: winnerUid.slice(0, 128),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Showdown finish skipped', err);
+  }
+}
+
+export async function leaveShowdownRoom(roomId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    await deleteDoc(doc(db, 'showdownRooms', roomId));
+  } catch {
+    // ignore cleanup error
+  }
+}
+

@@ -192,6 +192,8 @@ export class SoundEngine {
       bamboo: { freq: 540, q: 1.4, lfo: 0.15, lfoAmt: 150, drone: 196, droneAmt: 0.015 },
       nightwood: { freq: 310, q: 1.9, lfo: 0.11, lfoAmt: 120, drone: 73, droneAmt: 0.04 },
       crystal: { freq: 720, q: 3.4, lfo: 0.19, lfoAmt: 260, drone: 164, droneAmt: 0.025 },
+      sky_ruins: { freq: 810, q: 2.2, lfo: 0.13, lfoAmt: 290, drone: 174, droneAmt: 0.022 },
+      shadow_citadel: { freq: 240, q: 2.1, lfo: 0.09, lfoAmt: 110, drone: 61, droneAmt: 0.055 },
     };
     const c = cfg[biome];
     this.ambientFilter.frequency.setTargetAtTime(c.freq, now, 0.35);
