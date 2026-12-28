@@ -63,7 +63,6 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [requests, setRequests] = useState<FriendRequestDoc[]>([]);
   const [profiles, setProfiles] = useState<PublicProfile[]>([]);
   const [search, setSearch] = useState('');
-  const [friendCodeInput, setFriendCodeInput] = useState('');
   const [addingCode, setAddingCode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,16 +146,29 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const handleAddByCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    const raw = search.trim();
+    if (raw.length < 2) return;
     setError(null);
     setNotice(null);
+    // If the input matches a single player directly in the loaded list, send to them immediately
+    const exactMatch = filteredProfiles.find(
+      (p) =>
+        p.displayName.toLowerCase() === raw.toLowerCase() ||
+        p.friendCode.toUpperCase() === raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    );
+    if (exactMatch) {
+      await handleSend(exactMatch);
+      setSearch('');
+      return;
+    }
     setAddingCode(true);
     try {
-      const target = await sendFriendRequestByCode(me, friendCodeInput);
-      setFriendCodeInput('');
-      setNotice(`Verzoek gestuurd naar ${target.displayName} (#${target.friendCode})!`);
+      const target = await sendFriendRequestByCode(me, raw);
+      setSearch('');
+      setNotice(`Verzoek gestuurd naar ${target.displayName}!`);
       await load();
     } catch (err) {
-      setError(formatSocialError(err, 'Kon vriendcode niet toevoegen.'));
+      setError(formatSocialError(err, 'Geen speler met die code gevonden.'));
     } finally {
       setAddingCode(false);
     }
@@ -314,38 +326,19 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between rounded-2xl border border-sky-400/25 bg-[#231810] px-4 py-3">
-                <div>
-                  <div className="text-[11px] font-bold text-sky-300/90">Jouw vriendcode</div>
-                  <div className="text-lg font-black tracking-widest text-white">{myCode}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
-                >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  {copied ? 'Gekopieerd' : 'Kopieer code'}
-                </button>
+            <div className="flex items-center justify-between rounded-2xl border border-sky-400/25 bg-[#231810] px-4 py-2.5">
+              <div>
+                <div className="text-[11px] font-bold text-sky-300/90">Jouw code (deel met vrienden)</div>
+                <div className="text-lg font-black tracking-widest text-white">{myCode}</div>
               </div>
-
-              <form onSubmit={handleAddByCode} className="flex gap-2">
-                <input
-                  type="text"
-                  value={friendCodeInput}
-                  onChange={(e) => setFriendCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
-                  placeholder="Vriendcode invullen (bijv. AB12CD)"
-                  className="flex-1 min-w-0 rounded-xl border border-sky-300/30 bg-[#140d08] px-3 py-2 text-xs font-bold tracking-wider text-white placeholder:font-normal placeholder:tracking-normal placeholder:text-amber-100/40 outline-none focus:border-sky-400"
-                />
-                <button
-                  type="submit"
-                  disabled={addingCode || friendCodeInput.trim().length < 4}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-black text-[#082032] hover:bg-sky-400 cursor-pointer disabled:opacity-45 shrink-0"
-                >
-                  <UserPlus size={13} /> {addingCode ? 'Zoeken...' : 'Voeg toe'}
-                </button>
-              </form>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? 'Gekopieerd!' : 'Kopieer'}
+              </button>
             </div>
           )}
 
@@ -490,21 +483,32 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             </div>
           )}
 
-          {/* Search & Add Players */}
+          {/* Unified Quick Search & Add */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-black uppercase tracking-wider text-amber-200">
-              Spelers zoeken &amp; toevoegen
+              Vriend toevoegen (naam of code)
             </h3>
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-200/60" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Zoek op spelersnaam of vriendcode..."
-                className="w-full rounded-xl border border-amber-200/20 bg-[#140d08] py-2.5 pl-9 pr-3 text-sm text-white outline-none focus:border-sky-400"
-              />
-            </div>
+            <form onSubmit={handleAddByCode} className="flex gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-200/60" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Typ een naam of vriendcode..."
+                  className="w-full rounded-xl border border-amber-200/20 bg-[#140d08] py-2.5 pl-9 pr-3 text-sm text-white outline-none focus:border-sky-400"
+                />
+              </div>
+              {user && (
+                <button
+                  type="submit"
+                  disabled={addingCode || search.trim().length < 3}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-black text-[#082032] hover:bg-sky-400 cursor-pointer disabled:opacity-40 shrink-0"
+                >
+                  <UserPlus size={14} /> {addingCode ? 'Bezig...' : 'Voeg toe'}
+                </button>
+              )}
+            </form>
 
             {loading ? (
               <div className="py-6 text-center text-xs text-amber-200/70">Zoeken...</div>

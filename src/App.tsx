@@ -16,7 +16,12 @@ import { ShopModal } from './components/ShopModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { WelcomeNameModal } from './components/WelcomeNameModal';
 import { auth, testConnection } from './firebase/config';
-import { signInForLeaderboard, signOutLeaderboard } from './firebase/leaderboard';
+import {
+  signInForLeaderboard,
+  signOutLeaderboard,
+  submitLeaderboardEntry,
+  submitSurvivalEntry,
+} from './firebase/leaderboard';
 import {
   acceptShowdownInvite,
   clearClubPresence,
@@ -227,7 +232,10 @@ export default function App() {
   const progressRef = useRef<PlayerProgress>(progress);
   progressRef.current = progress;
 
-  const [selectedStartLevel, setSelectedStartLevel] = useState<number>(1);
+  const [selectedStartLevel, setSelectedStartLevel] = useState<number>(() => {
+    const p = readInitialProgress();
+    return Math.min(130, Math.max(1, p.highestLevel, p.lastCheckpointLevel ?? 1));
+  });
   const [selectedGameMode, setSelectedGameMode] = useState<GameMode>('story');
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [shopOpen, setShopOpen] = useState<boolean>(false);
@@ -242,6 +250,10 @@ export default function App() {
   const [reviewOpen, setReviewOpen] = useState<boolean>(false);
   const [heroPanelSelected, setHeroPanelSelected] = useState<HeroId>(() => readInitialProgress().equippedHero);
   const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
+  const authUserRef = useRef<User | null>(auth.currentUser);
+  authUserRef.current = authUser;
+  const lastLbSyncKeyRef = useRef<string>('');
+  const lastSurvSyncKeyRef = useRef<string>('');
   const [activeClub, setActiveClub] = useState<ClubDoc | null>(null);
   const activeClubRef = useRef<ClubDoc | null>(null);
   activeClubRef.current = activeClub;
@@ -284,7 +296,20 @@ export default function App() {
     void testConnection();
     const unsubAuth = onAuthStateChanged(auth, (u) => {
       setAuthUser(u);
+      authUserRef.current = u;
       if (u) {
+        // Unlock exclusive Grijze hoodie skin automatically upon Google sign-in
+        const curr = progressRef.current;
+        if (!curr.ownedOutfits.includes('grey_hoodie')) {
+          const nextProg: PlayerProgress = {
+            ...curr,
+            ownedOutfits: [...curr.ownedOutfits, 'grey_hoodie'],
+          };
+          progressRef.current = nextProg;
+          setProgress(nextProg);
+          saveProgress(nextProg);
+          engineRef.current?.applyProgress(nextProg);
+        }
         const storedClubId = (() => {
           try {
             return localStorage.getItem('dierenwacht_club_id') || '';
@@ -301,6 +326,19 @@ export default function App() {
         }
       } else {
         setActiveClub(null);
+        // Keep grey_hoodie exclusive to signed-in Google accounts
+        const curr = progressRef.current;
+        if (curr.equippedOutfit === 'grey_hoodie' || curr.ownedOutfits.includes('grey_hoodie')) {
+          const nextProg: PlayerProgress = {
+            ...curr,
+            ownedOutfits: curr.ownedOutfits.filter((id) => id !== 'grey_hoodie'),
+            equippedOutfit: curr.equippedOutfit === 'grey_hoodie' ? 'default' : curr.equippedOutfit,
+          };
+          progressRef.current = nextProg;
+          setProgress(nextProg);
+          saveProgress(nextProg);
+          engineRef.current?.applyProgress(nextProg);
+        }
       }
     });
     return () => {
@@ -345,6 +383,61 @@ export default function App() {
     const unsub = subscribeMyShowdownRooms(setShowdownRooms);
     return () => unsub();
   }, [authUser]);
+
+  // Sync current locked story level strictly forward (never return to completed levels)
+  useEffect(() => {
+    const lockedLvl = Math.min(130, Math.max(1, progress.highestLevel, progress.lastCheckpointLevel ?? 1));
+    if (selectedStartLevel !== lockedLvl) {
+      setSelectedStartLevel(lockedLvl);
+      engineRef.current?.setPreviewStartLevel(lockedLvl);
+    }
+  }, [progress.highestLevel, progress.lastCheckpointLevel, selectedStartLevel]);
+
+  // Automatically sync leaderboard & survival leaderboard whenever signed in and stats/name update
+  useEffect(() => {
+    if (!authUser) return;
+    const cleanName = progress.displayName || authUser.displayName?.slice(0, 24) || 'Stokstaart';
+    const safeOutfit = getCompatibleOutfitForHero(progress.equippedOutfit, progress.equippedHero);
+    const lbKey = `${authUser.uid}|${cleanName}|${progress.highScore}|${progress.highestLevel}|${progress.equippedHero}|${safeOutfit}`;
+    if (progress.highScore > 0 || progress.highestLevel > 1) {
+      if (lbKey !== lastLbSyncKeyRef.current) {
+        lastLbSyncKeyRef.current = lbKey;
+        void submitLeaderboardEntry({
+          displayName: cleanName,
+          score: progress.highScore,
+          highestLevel: progress.highestLevel,
+          kills: hud.kills,
+          heroId: progress.equippedHero,
+          outfitId: safeOutfit,
+        }).catch(() => {});
+      }
+    }
+    const bestSurv = Math.max(progress.bestSurvivalSeconds ?? 0, 0);
+    if (bestSurv > 0) {
+      const survKey = `${authUser.uid}|${cleanName}|${bestSurv}|${progress.equippedHero}|${safeOutfit}`;
+      if (survKey !== lastSurvSyncKeyRef.current) {
+        lastSurvSyncKeyRef.current = survKey;
+        void submitSurvivalEntry({
+          displayName: cleanName,
+          survivalSeconds: bestSurv,
+          wave: Math.max(1, hud.round),
+          kills: hud.kills,
+          heroId: progress.equippedHero,
+          outfitId: safeOutfit,
+        }).catch(() => {});
+      }
+    }
+  }, [
+    authUser,
+    progress.displayName,
+    progress.highScore,
+    progress.highestLevel,
+    progress.bestSurvivalSeconds,
+    progress.equippedHero,
+    progress.equippedOutfit,
+    hud.kills,
+    hud.round,
+  ]);
 
   // Sync public profile (zero PII) immediately when signed in or profile data changes
   useEffect(() => {
@@ -556,6 +649,9 @@ export default function App() {
       }
     );
 
+    const initProg = readInitialProgress();
+    const startLvl = Math.min(130, Math.max(1, initProg.highestLevel, initProg.lastCheckpointLevel ?? 1));
+    engine.setPreviewStartLevel(startLvl);
     engineRef.current = engine;
     return () => {
       engine.destroy();
@@ -579,9 +675,11 @@ export default function App() {
     handleUpdateAudio({ muted: !audioSettings.muted });
   }, [audioSettings.muted, handleUpdateAudio]);
 
-  const handleSelectStartLevel = useCallback((level: number) => {
-    setSelectedStartLevel(level);
-    engineRef.current?.setPreviewStartLevel(level);
+  const handleSelectStartLevel = useCallback((_level: number) => {
+    const curr = progressRef.current;
+    const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
+    setSelectedStartLevel(lockedLvl);
+    engineRef.current?.setPreviewStartLevel(lockedLvl);
   }, []);
 
   const handleSwitchHero = useCallback(
@@ -637,30 +735,34 @@ export default function App() {
     soundRef.current?.unlock();
     setShopOpen(false);
     setActiveShowdownRoomId(null);
+    const curr = progressRef.current;
+    const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
     if (selectedGameMode === 'club_arena') {
       setClubsOpen(true);
       return;
     }
     if (selectedGameMode === 'showdown') {
-      handlePlayVsBot(getMapForLevel(selectedStartLevel).id);
+      handlePlayVsBot(getMapForLevel(lockedLvl).id);
       return;
     }
     if (selectedGameMode === 'survival') {
-      engineRef.current?.startSurvivalRun(selectedStartLevel);
+      engineRef.current?.startSurvivalRun(lockedLvl);
       return;
     }
-    engineRef.current?.startNewRun(selectedStartLevel);
-  }, [handlePlayVsBot, selectedGameMode, selectedStartLevel]);
+    engineRef.current?.startNewRun(lockedLvl);
+  }, [handlePlayVsBot, selectedGameMode]);
 
   const handleRestart = useCallback(() => {
     soundRef.current?.unlock();
     setShopOpen(false);
+    const curr = progressRef.current;
+    const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
     if (hud.gameMode === 'survival') {
-      engineRef.current?.startSurvivalRun(selectedStartLevel);
+      engineRef.current?.startSurvivalRun(lockedLvl);
       return;
     }
     if (hud.gameMode === 'showdown' && hud.isBotShowdown) {
-      handlePlayVsBot(getMapForLevel(selectedStartLevel).id);
+      handlePlayVsBot(getMapForLevel(lockedLvl).id);
       return;
     }
     if (hud.gameMode === 'showdown' && activeShowdownRoomRef.current && authUser) {
@@ -670,9 +772,8 @@ export default function App() {
       engineRef.current?.startShowdownRun(room.mapId, oppName, isHost);
       return;
     }
-    const checkpointLvl = Math.max(1, progressRef.current.lastCheckpointLevel ?? 1);
-    engineRef.current?.startNewRun(checkpointLvl);
-  }, [authUser, handlePlayVsBot, hud.gameMode, hud.isBotShowdown, selectedStartLevel]);
+    engineRef.current?.startNewRun(lockedLvl);
+  }, [authUser, handlePlayVsBot, hud.gameMode, hud.isBotShowdown]);
 
   const handleNextLevel = useCallback(() => {
     soundRef.current?.unlock();
@@ -789,6 +890,10 @@ export default function App() {
     (id: OutfitId) => {
       const def = OUTFITS.find((o) => o.id === id);
       if (!def) return;
+      if (def.loginExclusive) {
+        void signInForLeaderboard().catch(() => {});
+        return;
+      }
       const curr = progressRef.current;
       if (curr.ownedOutfits.includes(id)) return;
       if (typeof def.skinPointsPrice === 'number' && def.skinPointsPrice > 0) {
@@ -817,6 +922,8 @@ export default function App() {
 
   const handleEquipOutfit = useCallback(
     (id: OutfitId) => {
+      const def = OUTFITS.find((o) => o.id === id);
+      if (def?.loginExclusive && !authUserRef.current) return;
       const curr = progressRef.current;
       if (!curr.ownedOutfits.includes(id)) return;
       soundRef.current?.playCoin();
@@ -1316,11 +1423,13 @@ export default function App() {
               showdownRooms.filter((r) => r.status === 'invited' && authUser && r.guestUid === authUser.uid)
                 .length
             }
+            isLoggedIn={Boolean(authUser)}
             canInstallApp={canInstallApp}
             isAppInstalled={isAppInstalled}
             installTip={installTip}
             muted={audioSettings.muted}
             isTouchDevice={isTouchDevice}
+            onSignIn={handleSignIn}
             onSelectStartLevel={handleSelectStartLevel}
             onSelectGameMode={setSelectedGameMode}
             onCycleHero={handleCycleHero}
@@ -1394,11 +1503,13 @@ export default function App() {
       {shopOpen && (
         <ShopModal
           progress={progress}
+          isLoggedIn={Boolean(authUser)}
           currentHp={hud.hp}
           maxHp={hud.maxHp}
           inRun={gameState === 'PAUSED' || gameState === 'LEVEL_CLEAR'}
           onClose={handleCloseShop}
           onGoLobby={handleReturnTitle}
+          onSignIn={handleSignIn}
           onBuyWeapon={handleBuyWeapon}
           onEquipWeapon={handleEquipWeapon}
           onBuyShield={handleBuyShield}

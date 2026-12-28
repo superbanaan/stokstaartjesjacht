@@ -61,10 +61,52 @@
   animation: subtleRise 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes seasonFall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(26px, 108vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+@keyframes lightTwinkle {
+  0%, 100% {
+    opacity: 1;
+    filter: brightness(1.15);
+  }
+  50% {
+    opacity: 0.48;
+    filter: brightness(0.75);
+  }
+}
+
+.animate-season-fall {
+  animation-name: seasonFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.animate-light-twinkle {
+  animation: lightTwinkle 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-rise {
     animation: none;
     opacity: 1;
     transform: none;
+  }
+  .animate-season-fall,
+  .animate-light-twinkle {
+    animation: none;
   }
 }

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Home, Lock, Sparkles, X } from 'lucide-react';
 import {
-  getMapById,
   getOutfitHeroNames,
   getUnlockedHeroes,
   HEROES,
@@ -15,15 +14,17 @@ import { HeroId, OutfitId, PlayerProgress, ShieldId, WeaponId } from '../game/ty
 import { BananaIcon } from './BananaIcon';
 import { HeroAvatar } from './HeroAvatar';
 
-type ShopTab = 'weapons' | 'defense' | 'outfits' | 'heroes';
+type ShopTab = 'weapons' | 'defense' | 'outfits';
 
 interface ShopModalProps {
   progress: PlayerProgress;
+  isLoggedIn?: boolean;
   currentHp: number;
   maxHp: number;
   inRun: boolean;
   onClose: () => void;
   onGoLobby?: () => void;
+  onSignIn?: () => Promise<void>;
   onBuyWeapon: (id: WeaponId) => void;
   onEquipWeapon: (id: WeaponId) => void;
   onBuyShield: (id: ShieldId) => void;
@@ -154,11 +155,13 @@ function OutfitPreview({ id }: { id: OutfitId }) {
 
 export function ShopModal({
   progress,
+  isLoggedIn = false,
   currentHp,
   maxHp,
   inRun,
   onClose,
   onGoLobby,
+  onSignIn,
   onBuyWeapon,
   onEquipWeapon,
   onBuyShield,
@@ -254,7 +257,6 @@ export function ShopModal({
                 ['weapons', 'Zwaarden'],
                 ['defense', 'Schild & Hulp'],
                 ['outfits', 'Outfits & Skins'],
-                ['heroes', 'Dieren'],
               ] as [ShopTab, string][]
             ).map(([id, label]) => (
               <button
@@ -680,7 +682,10 @@ export function ShopModal({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {OUTFITS.map((o) => {
-                  const owned = progress.ownedOutfits.includes(o.id);
+                  const isLoginOnly = Boolean(o.loginExclusive);
+                  const owned = isLoginOnly
+                    ? isLoggedIn && progress.ownedOutfits.includes(o.id)
+                    : progress.ownedOutfits.includes(o.id);
                   const compatible = isOutfitCompatible(o.id, activeHeroId);
                   const allowedNames = getOutfitHeroNames(o);
                   const previewHeroId: HeroId = compatible
@@ -689,7 +694,7 @@ export function ShopModal({
                   const firstUnlockedAllowed = o.allowedHeroes?.find((hId) =>
                     unlockedHeroes.includes(hId)
                   );
-                  const equipped = progress.equippedOutfit === o.id && compatible;
+                  const equipped = progress.equippedOutfit === o.id && compatible && owned;
                   const usesSkinPts = typeof o.skinPointsPrice === 'number' && o.skinPointsPrice > 0;
                   const canAfford = usesSkinPts
                     ? (progress.skinPoints ?? 0) >= o.skinPointsPrice!
@@ -750,11 +755,20 @@ export function ShopModal({
                       <div className="mt-4 flex items-center justify-between gap-2">
                         <span
                           className={`font-mono-num text-xs font-semibold inline-flex items-center gap-1 ${
-                            usesSkinPts && !owned ? 'text-[#8BE8FF]' : 'text-[#FFE14D]'
+                            isLoginOnly && !owned
+                              ? 'text-[#FDBA74]'
+                              : usesSkinPts && !owned
+                              ? 'text-[#8BE8FF]'
+                              : 'text-[#FFE14D]'
                           }`}
                         >
                           {owned ? (
                             'In bezit'
+                          ) : isLoginOnly ? (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              Google login
+                            </>
                           ) : usesSkinPts ? (
                             <>
                               <Sparkles className="w-3.5 h-3.5" />
@@ -793,6 +807,17 @@ export function ShopModal({
                           >
                             Aandoen
                           </button>
+                        ) : isLoginOnly ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onSignIn) void onSignIn();
+                              else onBuyOutfit(o.id);
+                            }}
+                            className="px-3.5 py-1.5 rounded-md bg-[#E8711A] hover:bg-[#F2822E] text-xs font-bold text-[#FFF8EB] cursor-pointer whitespace-nowrap"
+                          >
+                            Log in (Google)
+                          </button>
                         ) : (
                           <button
                             type="button"
@@ -814,90 +839,6 @@ export function ShopModal({
                   );
                 })}
               </div>
-            </div>
-          )}
-
-          {tab === 'heroes' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {HEROES.map((h, idx) => {
-                const unlocked = unlockedHeroes.includes(h.id);
-                const equipped = progress.equippedHero === h.id || (!unlockedHeroes.includes(progress.equippedHero) && h.id === 'meerkat');
-                const mapDef = getMapById(h.mapId);
-                return (
-                  <div
-                    key={h.id}
-                    className={`flex flex-col justify-between p-4 rounded-lg border ${
-                      equipped
-                        ? 'bg-[#4C2F1C] border-[#FFE14D]/75'
-                        : unlocked
-                        ? 'bg-[#2E1B0F]/85 border-[#FFF8EB]/14'
-                        : 'bg-[#24150B]/70 border-[#FFF8EB]/10 opacity-75'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="relative w-[50px] h-[50px] shrink-0 flex items-center justify-center rounded-full overflow-hidden">
-                        <HeroAvatar
-                          heroId={h.id}
-                          outfit={unlocked ? progress.equippedOutfit : 'default'}
-                          size={50}
-                          blurred={!unlocked}
-                        />
-                        {!unlocked && (
-                          <Lock className="w-4 h-4 text-[#FFF8EB]/85 absolute drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#FFF8EB] flex items-center gap-1.5">
-                          <span className={!unlocked ? 'opacity-55 blur-[0.8px]' : ''}>
-                            {unlocked ? h.name : '???'}
-                          </span>
-                          <span className="text-[11px] font-mono-num text-[#FFF8EB]/50">
-                            {idx + 1}
-                          </span>
-                        </div>
-                        {unlocked ? (
-                          <>
-                            <div className="text-[11px] text-[#FFE14D]/90 mt-0.5">
-                              {h.basicName} · {h.specialName}
-                            </div>
-                            <div className="text-xs text-[#FFF8EB]/70 mt-1 leading-snug">
-                              {h.specialDesc}
-                            </div>
-                          </>
-                        ) : (
-                          <div className="text-xs text-[#FFF8EB]/50 mt-1 leading-snug">
-                            Nog niet vrijgespeeld
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between gap-3">
-                      <span className="text-xs text-[#FFF8EB]/65 inline-flex items-center gap-1">
-                        {!unlocked && <Lock className="w-3 h-3" />}
-                        {unlocked ? mapDef.name : `Map ${mapDef.index} · ${mapDef.name} (Lvl ${h.unlockLevel})`}
-                      </span>
-                      {equipped ? (
-                        <span className="text-xs font-semibold text-[#84E3B0] whitespace-nowrap">
-                          Actief
-                        </span>
-                      ) : unlocked ? (
-                        <button
-                          type="button"
-                          onClick={() => onSwitchHero(h.id)}
-                          className="px-3.5 py-1.5 rounded-md bg-[#C9422B] hover:bg-[#B23621] text-xs font-semibold text-[#FFF8EB] cursor-pointer whitespace-nowrap"
-                        >
-                          Kiezen
-                        </button>
-                      ) : (
-                        <span className="text-xs text-[#FFF8EB]/40 whitespace-nowrap">
-                          Gesloten
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           )}
         </div>

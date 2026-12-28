@@ -349,6 +349,7 @@ export interface OutfitDef {
   description: string;
   price: number;
   skinPointsPrice?: number;
+  loginExclusive?: boolean;
   badge?: string;
   allowedHeroes?: HeroId[];
 }
@@ -580,6 +581,21 @@ export interface GrassTuft {
   scale: number;
   angle: number;
   phase: number;
+  bendX?: number;
+  bendY?: number;
+  bendVx?: number;
+  bendVy?: number;
+}
+
+export interface FootprintDecal {
+  x: number;
+  y: number;
+  angle: number;
+  side: -1 | 1;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
 }
 
 export interface AmbientMote {

@@ -672,6 +672,7 @@ service cloud.firestore {
           'description',
           'mapId',
           'accentColor',
+          'clubIcon',
           'ownerUid',
           'memberCount',
           'clubScore',
@@ -690,6 +691,7 @@ service cloud.firestore {
         && isValidMapId(data.mapId)
         && data.accentColor is string
         && data.accentColor.matches('^#[0-9A-Fa-f]{6}$')
+        && (!('clubIcon' in data) || isValidIconId(data.clubIcon))
         && isValidId(data.ownerUid)
         && data.memberCount is int
         && data.memberCount >= 1
@@ -731,6 +733,7 @@ service cloud.firestore {
               'description',
               'mapId',
               'accentColor',
+              'clubIcon',
               'memberCount',
               'clubScore',
               'updatedAt'

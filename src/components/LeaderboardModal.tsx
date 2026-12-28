@@ -113,6 +113,39 @@ export function LeaderboardModal({
   const myScoreEntry = user ? entries.find((e) => e.uid === user.uid) ?? null : null;
   const mySurvivalEntry = user ? survivalEntries.find((e) => e.uid === user.uid) ?? null : null;
 
+  // Automatically show player in both leaderboards (local preview row when not signed in)
+  const displayEntries: Array<LeaderboardEntry & { isLocalPreview?: boolean }> = user
+    ? entries
+    : [
+        ...entries,
+        {
+          uid: '__local_me__',
+          displayName: fixedName,
+          score: bestScore,
+          highestLevel,
+          kills,
+          heroId,
+          outfitId: outfitId === 'grey_hoodie' ? 'default' : outfitId,
+          isLocalPreview: true,
+        },
+      ].sort((a, b) => b.score - a.score);
+
+  const displaySurvivalEntries: Array<SurvivalEntry & { isLocalPreview?: boolean }> = user
+    ? survivalEntries
+    : [
+        ...survivalEntries,
+        {
+          uid: '__local_me__',
+          displayName: fixedName,
+          survivalSeconds: bestSurvivalSeconds,
+          wave: Math.max(1, survivalWave),
+          kills,
+          heroId,
+          outfitId: outfitId === 'grey_hoodie' ? 'default' : outfitId,
+          isLocalPreview: true,
+        },
+      ].sort((a, b) => b.survivalSeconds - a.survivalSeconds);
+
   const handleSignIn = async () => {
     setAuthBusy(true);
     setErrorMsg(null);
@@ -310,12 +343,11 @@ export function LeaderboardModal({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-left">
                   <div className="text-xs font-semibold text-[#FFF8EB]">
-                    {tab === 'survival'
-                      ? 'Plaats jouw overlevingstijd online'
-                      : 'Plaats jouw score online'}
+                    Je staat automatisch in de ranglijst!
                   </div>
                   <div className="text-[11px] text-[#FFF8EB]/68 mt-0.5">
-                    Log in met Google om jouw naam en record op te slaan.
+                    Log in met Google om online op te slaan en de{' '}
+                    <strong className="text-[#FDBA74]">Grijze hoodie</strong> skin te krijgen.
                   </div>
                 </div>
                 <button
@@ -325,7 +357,7 @@ export function LeaderboardModal({
                   className="px-4 py-2.5 rounded-lg bg-[#C9422B] hover:bg-[#B23621] text-[#FFF8EB] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>{authBusy ? 'Bezig...' : 'Inloggen'}</span>
+                  <span>{authBusy ? 'Bezig...' : 'Log in & krijg hoodie'}</span>
                 </button>
               </div>
             ) : (
@@ -400,18 +432,18 @@ export function LeaderboardModal({
           {/* Ranking List */}
           <div className="space-y-1.5">
             {tab === 'survival' ? (
-              loading && survivalEntries.length === 0 ? (
+              loading && displaySurvivalEntries.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[#FFF8EB]/60">
                   Overleving-ranglijst laden...
                 </div>
-              ) : survivalEntries.length === 0 ? (
+              ) : displaySurvivalEntries.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[#FFF8EB]/65">
                   Nog geen tijden geplaatst. Speel Overleving en wees de eerste!
                 </div>
               ) : (
-                survivalEntries.map((entry, idx) => {
+                displaySurvivalEntries.map((entry, idx) => {
                   const rank = idx + 1;
-                  const isMe = user?.uid === entry.uid;
+                  const isMe = user ? user.uid === entry.uid : entry.isLocalPreview === true;
                   const rankStyle =
                     rank === 1
                       ? 'bg-[#FFE14D] text-[#2B190C]'
@@ -462,18 +494,18 @@ export function LeaderboardModal({
                   );
                 })
               )
-            ) : loading && entries.length === 0 ? (
+            ) : loading && displayEntries.length === 0 ? (
               <div className="py-10 text-center text-xs text-[#FFF8EB]/60">
                 Ranglijst laden...
               </div>
-            ) : entries.length === 0 ? (
+            ) : displayEntries.length === 0 ? (
               <div className="py-10 text-center text-xs text-[#FFF8EB]/65">
                 Nog geen scores geplaatst. Wees de eerste!
               </div>
             ) : (
-              entries.map((entry, idx) => {
+              displayEntries.map((entry, idx) => {
                 const rank = idx + 1;
-                const isMe = user?.uid === entry.uid;
+                const isMe = user ? user.uid === entry.uid : entry.isLocalPreview === true;
                 const rankStyle =
                   rank === 1
                     ? 'bg-[#FFE14D] text-[#2B190C]'

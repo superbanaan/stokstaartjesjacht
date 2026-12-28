@@ -23,6 +23,7 @@ import {
   DIFFICULTIES,
   DifficultyId,
   FloatingText,
+  FootprintDecal,
   GameMode,
   GameState,
   GrassTuft,
@@ -137,6 +138,7 @@ export class MeerkatEngine {
   private levelRewardBananas = 0;
   private levelRewardSkinPoints = 0;
   private footstepTimer = 0;
+  private footstepSide: -1 | 1 = 1;
   private lastSavedAnimal: AnimalDef | null = null;
   private justUnlockedMap: MapDef | null = null;
   private justUnlockedHero: HeroDef | null = null;
@@ -146,6 +148,19 @@ export class MeerkatEngine {
   private kills = 0;
   private enemiesTotalInRound = 0;
   private bananaSpawnTimer = 3.2;
+
+  private swingHitIds = new Set<number>();
+  private swingActiveDamage = 0;
+  private swingActiveReach = 0;
+  private swingActiveArcHalf = 0;
+  private swingActiveIsSweep = false;
+  private swingActiveKnock = 0;
+  private swingActiveStun = 0;
+  private swingActiveAngle = 0;
+  private swingActivePoison = false;
+  private swingActiveBurn = false;
+  private swingShowdownHit = false;
+  private swingHitAny = false;
 
   private nextId = 1;
   private elapsed = 0;
@@ -157,6 +172,7 @@ export class MeerkatEngine {
   private cage: RescueCage;
   private obstacles: Obstacle[] = [];
   private grassTufts: GrassTuft[] = [];
+  private footprints: FootprintDecal[] = [];
   private motes: AmbientMote[] = [];
   private hazards: GroundHazard[] = [];
   private enemies: HumanEnemy[] = [];
@@ -314,6 +330,7 @@ export class MeerkatEngine {
   private buildScenery(): void {
     this.obstacles = [];
     this.grassTufts = [];
+    this.footprints = [];
 
     this.obstacles.push({
       x: this.worldW * 0.5,
@@ -347,14 +364,26 @@ export class MeerkatEngine {
       });
     });
 
-    const tuftCount = Math.max(48, Math.floor((this.worldW * this.worldH) / 24000));
+    const isLushMap =
+      this.currentMap.id === 'savanna' ||
+      this.currentMap.id === 'jungle' ||
+      this.currentMap.id === 'bamboo' ||
+      this.currentMap.id === 'swamp';
+    const tuftCount = Math.min(
+      isLushMap ? 120 : 95,
+      Math.max(54, Math.floor((this.worldW * this.worldH) / (isLushMap ? 17500 : 22500)))
+    );
     for (let i = 0; i < tuftCount; i++) {
       this.grassTufts.push({
         x: randRange(44, Math.max(64, this.worldW - 44)),
         y: randRange(90, Math.max(110, this.worldH - 44)),
-        scale: randRange(0.75, 1.35),
+        scale: randRange(0.78, 1.38),
         angle: randRange(-0.2, 0.2),
         phase: Math.random() * Math.PI * 2,
+        bendX: 0,
+        bendY: 0,
+        bendVx: 0,
+        bendVy: 0,
       });
     }
 
@@ -1139,6 +1168,8 @@ export class MeerkatEngine {
     this.showdownWinner = null;
     this.keys.clear();
     this.mouseDown = false;
+    this.footprints = [];
+    this.swingHitIds.clear();
     this.waveBanner = null;
     this.cutsceneText = null;
     this.meerkat = this.createMeerkat();
@@ -1538,6 +1569,7 @@ export class MeerkatEngine {
     this.updatePickups(dt);
     this.updateSlashes(dt);
     this.updateParticles(dt);
+    this.updateGrassAndFootprints(dt);
     this.updateFloatingTexts(dt);
     this.updateCamera(Math.min(1, dt * 6));
 
@@ -1655,12 +1687,34 @@ export class MeerkatEngine {
       } else if (this.showdownRespawnTimer <= 0 && this.showdownOpponent && !this.showdownWinner) {
         const opp = this.showdownOpponent;
         if (opp.attacking && opp.hp > 0 && this.showdownHitCooldown <= 0 && this.meerkat.invulnTimer <= 0) {
-          if (dist(this.meerkat.x, this.meerkat.y, opp.x, opp.y) < 88) {
-            this.showdownHitCooldown = 0.45;
+          const hitDist = dist(this.meerkat.x, this.meerkat.y, opp.x, opp.y);
+          if (hitDist < 104) {
+            this.showdownHitCooldown = 0.42;
             const dmg = 20;
             this.meerkat.hp = Math.max(0, this.meerkat.hp - dmg);
+            const pushAng = Math.atan2(this.meerkat.y - opp.y, this.meerkat.x - opp.x);
+            this.meerkat.vx += Math.cos(pushAng) * 165;
+            this.meerkat.vy += Math.sin(pushAng) * 165;
             this.shakeIntensity = Math.max(this.shakeIntensity, 8);
             this.sound.playPlayerHurt();
+            for (let s = 0; s < 3; s++) {
+              const a = pushAng + randRange(-0.85, 0.85);
+              this.particles.push({
+                x: this.meerkat.x,
+                y: this.meerkat.y,
+                vx: Math.cos(a) * randRange(50, 120),
+                vy: Math.sin(a) * randRange(50, 120),
+                radius: randRange(4, 6),
+                grow: 0,
+                alpha: 0.95,
+                life: 0.3,
+                maxLife: 0.3,
+                color: '#FFE066',
+                kind: 'star',
+                rotation: Math.random() * Math.PI,
+                rotSpeed: randRange(-8, 8),
+              });
+            }
             this.spawnText(this.meerkat.x, this.meerkat.y - 32, `-${dmg}`, '#F87171', 1.1);
             if (this.meerkat.hp <= 0) {
               this.showdownOppKos = Math.min(3, this.showdownOppKos + 1);
@@ -1951,7 +2005,12 @@ export class MeerkatEngine {
     const hero = this.getActiveHero();
     if (m.invulnTimer > 0) m.invulnTimer -= dt;
     if (m.attackCooldown > 0) m.attackCooldown -= dt;
-    if (m.attackAnimTimer > 0) m.attackAnimTimer -= dt;
+    if (m.attackAnimTimer > 0) {
+      m.attackAnimTimer -= dt;
+      if (m.attackAnimTimer > 0.03) {
+        this.checkActiveSwingHits();
+      }
+    }
     if (m.burrowCooldown > 0) m.burrowCooldown -= dt;
     if (m.frenzyTimer > 0) m.frenzyTimer -= dt;
     if (m.swapFlash > 0) m.swapFlash -= dt;
@@ -2291,6 +2350,38 @@ export class MeerkatEngine {
     if (speed > 75 && this.footstepTimer <= 0) {
       this.footstepTimer = isFrenzy ? 0.16 : 0.24;
       this.sound.playFootstep();
+      this.footstepSide = this.footstepSide === 1 ? -1 : 1;
+      const moveAngle = Math.atan2(m.vy, m.vx);
+      const sideOffset = this.footstepSide * 5.8;
+      const perpX = -Math.sin(moveAngle) * sideOffset;
+      const perpY = Math.cos(moveAngle) * sideOffset;
+      const backX = -Math.cos(moveAngle) * 5;
+      const backY = -Math.sin(moveAngle) * 5;
+      const isSnow = this.currentMap.id === 'tundra';
+      const isLush = this.currentMap.id === 'jungle' || this.currentMap.id === 'bamboo' || this.currentMap.id === 'swamp';
+      const isDark = this.currentMap.id === 'volcano' || this.currentMap.id === 'nightwood' || this.currentMap.id === 'crystal';
+      const fpColor = isSnow
+        ? 'rgba(130, 165, 200, 0.38)'
+        : isLush
+        ? 'rgba(34, 58, 22, 0.32)'
+        : isDark
+        ? 'rgba(20, 20, 32, 0.38)'
+        : this.currentMap.id === 'ocean'
+        ? 'rgba(12, 85, 118, 0.28)'
+        : 'rgba(92, 58, 24, 0.32)';
+      this.footprints.push({
+        x: m.x + backX + perpX,
+        y: m.y + backY + perpY,
+        angle: moveAngle,
+        side: this.footstepSide,
+        life: 3.4,
+        maxLife: 3.4,
+        color: fpColor,
+        size: isFrenzy ? 5.6 : 4.8,
+      });
+      if (this.footprints.length > 56) {
+        this.footprints.splice(0, this.footprints.length - 56);
+      }
     }
     if (speed > 45 && m.dustTimer <= 0) {
       m.dustTimer = isFrenzy ? 0.055 : 0.095;
@@ -2665,69 +2756,224 @@ export class MeerkatEngine {
 
     this.sound.playSlash(isSweep || weapon.id === 'gold_sword' || hero.id === 'polar_bear');
 
-    let hitAny = false;
+    this.swingHitIds.clear();
+    this.swingActiveDamage = damage;
+    this.swingActiveReach = reach;
+    this.swingActiveArcHalf = arcHalf;
+    this.swingActiveIsSweep = isSweep;
+    this.swingActiveKnock = hero.id === 'polar_bear' ? 360 : isSweep ? 290 : 185;
+    this.swingActiveStun = (isSweep ? 0.34 : 0.18) + (weapon.effect === 'stun' ? 0.45 : 0);
+    this.swingActiveAngle = m.aimAngle;
+    this.swingActivePoison = weapon.effect === 'poison' || hero.id === 'crocodile';
+    this.swingActiveBurn = weapon.effect === 'burn' || hero.id === 'komodo';
+    this.swingShowdownHit = false;
+    this.swingHitAny = false;
+
+    this.checkActiveSwingHits();
+
+    if (this.swingHitAny && isSweep) {
+      this.shakeIntensity = Math.max(this.shakeIntensity, hero.id === 'polar_bear' ? 8 : 6);
+    }
+  }
+
+  private checkActiveSwingHits(): void {
+    const m = this.meerkat;
+    const hero = this.getActiveHero();
+    const reach = this.swingActiveReach;
+    const arcHalf = this.swingActiveArcHalf;
+    const damage = this.swingActiveDamage;
+    const isSweep = this.swingActiveIsSweep;
+
+    let hitNow = false;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      if (!e || this.swingHitIds.has(e.id)) continue;
       const d = dist(m.x, m.y, e.x, e.y);
       if (d <= reach + e.radius) {
         const ang = Math.atan2(e.y - m.y, e.x - m.x);
-        if (Math.abs(normalizeAngle(ang - m.aimAngle)) <= arcHalf || d < e.radius + m.radius + 8) {
-          const knock = hero.id === 'polar_bear' ? 360 : isSweep ? 290 : 185;
-          const extraStun = weapon.effect === 'stun' ? 0.45 : 0;
-          if (weapon.effect === 'poison' || hero.id === 'crocodile') {
+        if (Math.abs(normalizeAngle(ang - this.swingActiveAngle)) <= arcHalf || d < e.radius + m.radius + 14) {
+          this.swingHitIds.add(e.id);
+          if (this.swingActivePoison) {
             e.poisonTimer = Math.max(e.poisonTimer, 4.0);
           }
-          if (weapon.effect === 'burn' || hero.id === 'komodo') {
+          if (this.swingActiveBurn) {
             e.burnTimer = Math.max(e.burnTimer, 3.5);
           }
-          this.hitEnemy(i, damage, ang, knock, (isSweep ? 0.34 : 0.18) + extraStun);
-          hitAny = true;
+          this.hitEnemy(i, damage, ang, this.swingActiveKnock, this.swingActiveStun);
+          hitNow = true;
+          this.swingHitAny = true;
         }
       }
     }
 
-    // Allow hitting BOT directly during Showdown 1v1
+    // Allow hitting BOT or giving instant hit feedback against live opponent in Showdown 1v1
     if (
+      !this.swingShowdownHit &&
       this.gameMode === 'showdown' &&
-      this.isBotShowdown &&
       this.showdownOpponent &&
       this.showdownOpponent.hp > 0 &&
       !this.showdownWinner &&
-      this.showdownBotRespawnTimer <= 0
+      (!this.isBotShowdown || this.showdownBotRespawnTimer <= 0)
     ) {
-      const bot = this.showdownOpponent;
-      const dBot = dist(m.x, m.y, bot.x, bot.y);
-      if (dBot <= reach + 24) {
-        const ang = Math.atan2(bot.y - m.y, bot.x - m.x);
-        if (Math.abs(normalizeAngle(ang - m.aimAngle)) <= arcHalf || dBot < 46) {
-          const hitDmg = Math.max(12, Math.round(14 + damage * 5));
-          bot.hp = Math.max(0, bot.hp - hitDmg);
-          bot.x = clamp(bot.x + Math.cos(ang) * 28, 48, this.worldW - 48);
-          bot.y = clamp(bot.y + Math.sin(ang) * 28, 98, this.worldH - 48);
+      const opp = this.showdownOpponent;
+      const dOpp = dist(m.x, m.y, opp.x, opp.y);
+      if (dOpp <= reach + 28) {
+        const ang = Math.atan2(opp.y - m.y, opp.x - m.x);
+        if (Math.abs(normalizeAngle(ang - this.swingActiveAngle)) <= arcHalf || dOpp < 54) {
+          this.swingShowdownHit = true;
+          hitNow = true;
+          this.swingHitAny = true;
           this.showdownBotHitFlash = 0.16;
           this.sound.playBonk(this.combo);
-          this.spawnText(bot.x, bot.y - 34, `-${hitDmg}`, '#FDE047', 1.15);
-          hitAny = true;
-          if (bot.hp <= 0) {
-            this.showdownMyKos = Math.min(3, this.showdownMyKos + 1);
-            this.sound.playWaveClear();
-            this.spawnText(bot.x, bot.y - 46, 'KO! +1 punt', '#86EFAC', 1.35);
-            if (this.showdownMyKos >= 3) {
-              this.showdownWinner = this.progress.displayName || 'Jij';
-              this.waveBanner = 'Overwinning! Jij verslaat de BOT!';
-              this.waveBannerTimer = 5;
-            } else {
-              this.showdownBotRespawnTimer = 1.15;
-            }
+          for (let s = 0; s < 4; s++) {
+            const a = ang + randRange(-0.85, 0.85);
+            this.particles.push({
+              x: opp.x,
+              y: opp.y,
+              vx: Math.cos(a) * randRange(55, 135),
+              vy: Math.sin(a) * randRange(55, 135),
+              radius: randRange(4.2, 6.2),
+              grow: 0,
+              alpha: 1,
+              life: 0.34,
+              maxLife: 0.34,
+              color: '#FFE066',
+              kind: 'star',
+              rotation: Math.random() * Math.PI,
+              rotSpeed: randRange(-9, 9),
+            });
           }
-          this.emitHud();
+
+          if (this.isBotShowdown) {
+            const hitDmg = Math.max(12, Math.round(14 + damage * 5));
+            opp.hp = Math.max(0, opp.hp - hitDmg);
+            opp.x = clamp(opp.x + Math.cos(ang) * 28, 48, this.worldW - 48);
+            opp.y = clamp(opp.y + Math.sin(ang) * 28, 98, this.worldH - 48);
+            this.spawnText(opp.x, opp.y - 34, `-${hitDmg}`, '#FDE047', 1.15);
+            if (opp.hp <= 0) {
+              this.showdownMyKos = Math.min(3, this.showdownMyKos + 1);
+              this.sound.playWaveClear();
+              this.spawnText(opp.x, opp.y - 46, 'KO! +1 punt', '#86EFAC', 1.35);
+              if (this.showdownMyKos >= 3) {
+                this.showdownWinner = this.progress.displayName || 'Jij';
+                this.waveBanner = 'Overwinning! Jij verslaat de BOT!';
+                this.waveBannerTimer = 5;
+              } else {
+                this.showdownBotRespawnTimer = 1.15;
+              }
+            }
+            this.emitHud();
+          } else {
+            this.spawnText(opp.x, opp.y - 34, 'Raak!', '#FDE047', 1.12);
+            this.shakeIntensity = Math.max(this.shakeIntensity, 5);
+          }
         }
       }
     }
 
-    if (hitAny && isSweep) {
+    if (hitNow && isSweep) {
       this.shakeIntensity = Math.max(this.shakeIntensity, hero.id === 'polar_bear' ? 8 : 6);
     }
+  }
+
+  private updateGrassAndFootprints(dt: number): void {
+    const walkers: Array<{ x: number; y: number; vx: number; vy: number; r: number }> = [];
+    if (this.state === 'PLAYING' || this.state === 'RESCUE_ANIM') {
+      walkers.push({
+        x: this.meerkat.x,
+        y: this.meerkat.y,
+        vx: this.meerkat.vx,
+        vy: this.meerkat.vy,
+        r: this.meerkat.radius + 18,
+      });
+    }
+    for (const e of this.enemies) {
+      walkers.push({ x: e.x, y: e.y, vx: e.vx + e.knockVx, vy: e.vy + e.knockVy, r: e.radius + 14 });
+    }
+    for (const cp of this.coopPlayers) {
+      walkers.push({ x: cp.x, y: cp.y, vx: Math.cos(cp.angle) * 140, vy: Math.sin(cp.angle) * 140, r: 30 });
+    }
+    if (this.showdownOpponent && this.showdownOpponent.hp > 0) {
+      const opp = this.showdownOpponent;
+      walkers.push({ x: opp.x, y: opp.y, vx: Math.cos(opp.angle) * 140, vy: Math.sin(opp.angle) * 140, r: 30 });
+    }
+
+    const stiffness = 78;
+    const damping = 9.0;
+    for (const g of this.grassTufts) {
+      let bx = g.bendX ?? 0;
+      let by = g.bendY ?? 0;
+      let bvx = g.bendVx ?? 0;
+      let bvy = g.bendVy ?? 0;
+
+      for (const w of walkers) {
+        const dx = g.x - w.x;
+        const dy = g.y - w.y;
+        const dSq = dx * dx + dy * dy;
+        const radius = w.r + 12 * g.scale;
+        if (dSq < radius * radius) {
+          const d = Math.sqrt(dSq) || 0.001;
+          const strength = (1 - d / radius) * 1.45;
+          const speed = Math.hypot(w.vx, w.vy);
+          const pushX = dx / d + (speed > 25 ? (w.vx / speed) * 0.45 : 0);
+          const pushY = dy / d + (speed > 25 ? (w.vy / speed) * 0.45 : 0);
+          bvx += pushX * strength * 34 * dt;
+          bvy += pushY * strength * 34 * dt;
+        }
+      }
+
+      // Spring-damper back to upright
+      bvx += (-bx * stiffness - bvx * damping) * dt;
+      bvy += (-by * stiffness - bvy * damping) * dt;
+      bx = clamp(bx + bvx * dt, -1.35, 1.35);
+      by = clamp(by + bvy * dt, -1.35, 1.35);
+      if (Math.abs(bx) < 0.002 && Math.abs(bvx) < 0.005) {
+        bx = 0;
+        bvx = 0;
+      }
+      if (Math.abs(by) < 0.002 && Math.abs(bvy) < 0.005) {
+        by = 0;
+        bvy = 0;
+      }
+      g.bendX = bx;
+      g.bendY = by;
+      g.bendVx = bvx;
+      g.bendVy = bvy;
+    }
+
+    for (let i = this.footprints.length - 1; i >= 0; i--) {
+      const fp = this.footprints[i];
+      fp.life -= dt;
+      if (fp.life <= 0) {
+        this.footprints.splice(i, 1);
+      }
+    }
+  }
+
+  private drawFootprints(ctx: CanvasRenderingContext2D): void {
+    if (this.footprints.length === 0) return;
+    ctx.save();
+    for (const fp of this.footprints) {
+      const alpha = clamp(fp.life / fp.maxLife, 0, 1);
+      ctx.save();
+      ctx.translate(fp.x, fp.y);
+      ctx.rotate(fp.angle);
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.fillStyle = fp.color;
+      // Heel pad
+      ctx.beginPath();
+      ctx.ellipse(-fp.size * 0.25, 0, fp.size * 0.58, fp.size * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 3 subtle toe prints ahead
+      const tr = fp.size * 0.2;
+      ctx.beginPath();
+      ctx.arc(fp.size * 0.55, -fp.size * 0.32, tr, 0, Math.PI * 2);
+      ctx.arc(fp.size * 0.68, 0, tr * 1.05, 0, Math.PI * 2);
+      ctx.arc(fp.size * 0.55, fp.size * 0.32, tr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   private hitEnemy(
@@ -3506,6 +3752,7 @@ export class MeerkatEngine {
     ctx.translate(-this.camX, -this.camY);
 
     this.drawBiomeGround(ctx);
+    this.drawFootprints(ctx);
     this.drawHazards(ctx);
     this.drawBurrows(ctx);
     this.drawRescueCage(ctx);
@@ -3572,15 +3819,18 @@ export class MeerkatEngine {
 
     for (const g of this.grassTufts) {
       const sway = Math.sin(this.elapsed * 2 + g.phase) * 0.08;
+      const bx = g.bendX ?? 0;
+      const by = g.bendY ?? 0;
+      const bendRot = bx * 0.55;
       ctx.save();
       ctx.translate(g.x, g.y);
       ctx.scale(g.scale, g.scale);
-      ctx.rotate(g.angle + sway);
+      ctx.rotate(g.angle + sway + bendRot * 0.25);
 
       if (map.id === 'tundra') {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
         ctx.beginPath();
-        ctx.ellipse(0, 0, 8, 3.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(bx * 2.5, by * 1.6, 8, 3.5, 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (map.id === 'desert') {
         ctx.fillStyle = 'rgba(130, 86, 38, 0.35)';
@@ -3595,14 +3845,14 @@ export class MeerkatEngine {
         [-6, 0, 6].forEach((ox) => {
           ctx.beginPath();
           ctx.moveTo(0, 4);
-          ctx.quadraticCurveTo(ox * 1.4, -4, ox * 1.9, -10);
+          ctx.quadraticCurveTo(ox * 1.4 + bx * 6, -4 + by * 3.5, ox * 1.9 + bx * 12, -10 + by * 7.5);
           ctx.stroke();
         });
       } else if (map.id === 'swamp') {
         ctx.fillStyle = '#4B7D3B';
         ctx.beginPath();
-        ctx.arc(0, 0, 8, 0.25, Math.PI * 2 - 0.25);
-        ctx.lineTo(0, 0);
+        ctx.arc(bx * 3, by * 2, 8, 0.25, Math.PI * 2 - 0.25);
+        ctx.lineTo(bx * 3, by * 2);
         ctx.closePath();
         ctx.fill();
       } else if (map.id === 'volcano') {
@@ -3617,18 +3867,18 @@ export class MeerkatEngine {
         ctx.strokeStyle = 'rgba(180, 248, 255, 0.45)';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(0, 0, 6, 0.2, Math.PI - 0.2);
+        ctx.arc(bx * 3, by * 2, 6, 0.2, Math.PI - 0.2);
         ctx.stroke();
       } else if (map.id === 'bamboo') {
         ctx.fillStyle = '#4A7D3B';
         ctx.beginPath();
-        ctx.ellipse(-3, 0, 6, 2.2, -0.5, 0, Math.PI * 2);
-        ctx.ellipse(4, 2, 5, 2.0, 0.4, 0, Math.PI * 2);
+        ctx.ellipse(-3 + bx * 5, by * 3.5, 6, 2.2, -0.5 + bendRot * 0.4, 0, Math.PI * 2);
+        ctx.ellipse(4 + bx * 5, 2 + by * 3.5, 5, 2.0, 0.4 + bendRot * 0.4, 0, Math.PI * 2);
         ctx.fill();
       } else if (map.id === 'nightwood') {
         ctx.fillStyle = 'rgba(180, 200, 255, 0.42)';
         ctx.beginPath();
-        ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+        ctx.arc(bx * 3, by * 2, 2.5, 0, Math.PI * 2);
         ctx.fill();
       } else if (map.id === 'crystal') {
         ctx.fillStyle = 'rgba(124, 232, 255, 0.45)';
@@ -3646,7 +3896,7 @@ export class MeerkatEngine {
         [-5, 0, 5].forEach((ox, idx) => {
           ctx.beginPath();
           ctx.moveTo(ox * 0.5, 4);
-          ctx.quadraticCurveTo(ox * 1.1, -3, ox * 1.6, idx === 1 ? -11 : -8);
+          ctx.quadraticCurveTo(ox * 1.1 + bx * 6, -3 + by * 3.5, ox * 1.6 + bx * 11, (idx === 1 ? -11 : -8) + by * 7);
           ctx.stroke();
         });
       }

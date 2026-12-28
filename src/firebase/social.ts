@@ -73,6 +73,7 @@ export interface ClubDoc {
   description: string;
   mapId: MapId;
   accentColor: string;
+  clubIcon?: AvatarIconId;
   ownerUid: string;
   memberCount: number;
   clubScore: number;
@@ -639,6 +640,9 @@ function mapClub(id: string, data: Record<string, unknown>): ClubDoc {
     description: typeof data.description === 'string' ? data.description : '',
     mapId: safeMap(data.mapId),
     accentColor: typeof data.accentColor === 'string' ? data.accentColor : '#EA580C',
+    clubIcon: typeof data.clubIcon === 'string' && VALID_ICONS.has(data.clubIcon)
+      ? (data.clubIcon as AvatarIconId)
+      : 'shield',
     ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : '',
     memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
     clubScore: typeof data.clubScore === 'number' ? data.clubScore : 0,
@@ -679,6 +683,7 @@ export async function createClub(input: {
   description: string;
   mapId: MapId;
   accentColor: string;
+  clubIcon?: AvatarIconId;
   member: {
     displayName: string;
     iconId: AvatarIconId;
@@ -691,11 +696,18 @@ export async function createClub(input: {
   if (!user) throw new Error('Log eerst in met Google om een club te maken.');
 
   const cleanName = input.name.trim().slice(0, 32);
-  const cleanTag = input.tag.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  let cleanTag = input.tag.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (cleanTag.length < 2) {
+    cleanTag = cleanName
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 4);
+    if (cleanTag.length < 2) cleanTag = 'CLUB';
+  }
   const cleanDesc = input.description.trim().slice(0, 180);
   const cleanColor = /^#[0-9A-Fa-f]{6}$/.test(input.accentColor) ? input.accentColor : '#EA580C';
+  const cleanClubIcon = safeIcon(input.clubIcon ?? 'shield');
   if (cleanName.length < 3) throw new Error('Clubnaam moet minstens 3 tekens hebben.');
-  if (cleanTag.length < 2) throw new Error('Clubtag moet 2-6 letters/cijfers zijn.');
 
   const clubId = safeDocId('club');
   const clubRef = doc(db, 'clubs', clubId);
@@ -708,6 +720,7 @@ export async function createClub(input: {
     description: cleanDesc,
     mapId: safeMap(input.mapId),
     accentColor: cleanColor,
+    clubIcon: cleanClubIcon,
     ownerUid: user.uid,
     memberCount: 1,
     clubScore: 0,
@@ -739,6 +752,7 @@ export async function createClub(input: {
     description: cleanDesc,
     mapId: safeMap(input.mapId),
     accentColor: cleanColor,
+    clubIcon: cleanClubIcon,
     ownerUid: user.uid,
     memberCount: 1,
     clubScore: 0,

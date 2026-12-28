@@ -1002,16 +1002,17 @@ export const SHIELDS: ShieldDef[] = [
 export const OUTFITS: OutfitDef[] = [
   {
     id: 'default',
-    name: 'Natuurvacht',
-    description: 'De natuurlijke vacht & veren — past op elk dier',
+    name: 'Dierenwacht-hoodie',
+    description: 'Zachte hoodie met capuchon, buidelzak en sneakers — past op elk dier',
     price: 0,
   },
   {
     id: 'grey_hoodie',
     name: 'Grijze hoodie',
-    description: 'Stoere grijze hoodie met oranje capuchon & streep',
-    price: 240,
-    badge: 'Populair',
+    description: 'Alleen vrij te spelen door in te loggen met Google!',
+    price: 0,
+    loginExclusive: true,
+    badge: 'Login-skin',
   },
   {
     id: 'red_cape',
@@ -1134,10 +1135,9 @@ export const OUTFITS: OutfitDef[] = [
   {
     id: 'street_hoodie',
     name: 'Straathoodie',
-    description: 'Sportieve oranje-grijze hoodie met capuchon',
+    description: 'Sportieve oranje-grijze hoodie met capuchon — past op elk dier',
     price: 690,
-    badge: 'Exclusief',
-    allowedHeroes: ['meerkat', 'fennec', 'panda'],
+    badge: 'Populair',
   },
   {
     id: 'jungle_crown',

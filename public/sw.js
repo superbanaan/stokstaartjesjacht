@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dierenwacht-v2';
+const CACHE_NAME = 'dierenwacht-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

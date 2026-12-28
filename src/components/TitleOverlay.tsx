@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   Bot,
   ChevronDown,
-  ChevronRight,
+  ChevronUp,
   Compass,
   Download,
   Flame,
@@ -24,6 +24,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   getHeroById,
@@ -41,8 +42,17 @@ import {
   PlayerProgress,
 } from '../game/types';
 import { ClubDoc } from '../firebase/social';
+import { getCurrentSeasonTheme } from '../game/season';
 import { Hero3DCanvas, HeroEmote } from './Hero3DCanvas';
 import { ProfileIcon } from './ProfileIcon';
+
+const SEASON_PARTICLES = Array.from({ length: 22 }, (_, i) => ({
+  id: i,
+  left: ((i * 37 + 11) % 96) + 2,
+  size: 5 + (i % 4) * 2.5,
+  duration: 7.5 + (i % 5) * 1.9,
+  delay: -(i * 0.85),
+}));
 
 interface TitleOverlayProps {
   progress: PlayerProgress;
@@ -52,11 +62,13 @@ interface TitleOverlayProps {
   equippedOutfit: OutfitId;
   activeClub: ClubDoc | null;
   pendingShowdownCount: number;
+  isLoggedIn?: boolean;
   canInstallApp: boolean;
   isAppInstalled: boolean;
   installTip: string | null;
   muted: boolean;
   isTouchDevice: boolean;
+  onSignIn?: () => Promise<void>;
   onSelectStartLevel: (level: number) => void;
   onSelectGameMode: (mode: GameMode) => void;
   onCycleHero: () => void;
@@ -76,33 +88,68 @@ interface TitleOverlayProps {
 }
 
 const BIOME_BG: Record<MapId, string> = {
-  savanna: 'radial-gradient(ellipse at 50% 42%, #7a5228 0%, #3b2412 58%, #1d1108 100%)',
-  jungle: 'radial-gradient(ellipse at 50% 42%, #285d35 0%, #14331d 58%, #0a1b0f 100%)',
-  desert: 'radial-gradient(ellipse at 50% 42%, #9a6d33 0%, #4d3216 58%, #211408 100%)',
-  tundra: 'radial-gradient(ellipse at 50% 42%, #3a607d 0%, #1c3144 58%, #0c1722 100%)',
-  mountains: 'radial-gradient(ellipse at 50% 42%, #4a5561 0%, #242b33 58%, #11151a 100%)',
-  swamp: 'radial-gradient(ellipse at 50% 42%, #364e32 0%, #1b2819 58%, #0d140c 100%)',
-  volcano: 'radial-gradient(ellipse at 50% 42%, #702d1b 0%, #36140c 58%, #170804 100%)',
-  ocean: 'radial-gradient(ellipse at 50% 42%, #1d6475 0%, #0e3542 58%, #071b24 100%)',
-  bamboo: 'radial-gradient(ellipse at 50% 42%, #3e6638 0%, #1f361c 58%, #0e1a0d 100%)',
-  nightwood: 'radial-gradient(ellipse at 50% 42%, #32315c 0%, #171630 58%, #0b0a1a 100%)',
-  crystal: 'radial-gradient(ellipse at 50% 42%, #245e78 0%, #112e3d 58%, #081821 100%)',
-  sky_ruins: 'radial-gradient(ellipse at 50% 42%, #4d6fa3 0%, #223554 58%, #0f192b 100%)',
-  shadow_citadel: 'radial-gradient(ellipse at 50% 42%, #4c2d5c 0%, #23142e 58%, #0e0814 100%)',
+  savanna: 'radial-gradient(ellipse at 50% 42%, #8a5c2b 0%, #422813 56%, #1a0f07 100%)',
+  jungle: 'radial-gradient(ellipse at 50% 42%, #2c683b 0%, #15361f 56%, #09170d 100%)',
+  desert: 'radial-gradient(ellipse at 50% 42%, #a87535 0%, #523516 56%, #211408 100%)',
+  tundra: 'radial-gradient(ellipse at 50% 42%, #3f6a8a 0%, #1d3448 56%, #0b1620 100%)',
+  mountains: 'radial-gradient(ellipse at 50% 42%, #505d6b 0%, #262d36 56%, #101419 100%)',
+  swamp: 'radial-gradient(ellipse at 50% 42%, #3b5637 0%, #1c2a1a 56%, #0c130b 100%)',
+  volcano: 'radial-gradient(ellipse at 50% 42%, #7c311d 0%, #3a150c 56%, #160704 100%)',
+  ocean: 'radial-gradient(ellipse at 50% 42%, #1f6f82 0%, #0e3846 56%, #061922 100%)',
+  bamboo: 'radial-gradient(ellipse at 50% 42%, #44703e 0%, #20391d 56%, #0d180c 100%)',
+  nightwood: 'radial-gradient(ellipse at 50% 42%, #39386a 0%, #181734 56%, #0a0918 100%)',
+  crystal: 'radial-gradient(ellipse at 50% 42%, #276885 0%, #123142 56%, #07161f 100%)',
+  sky_ruins: 'radial-gradient(ellipse at 50% 42%, #547ab5 0%, #233859 56%, #0e1729 100%)',
+  shadow_citadel: 'radial-gradient(ellipse at 50% 42%, #563268 0%, #251530 56%, #0d0713 100%)',
+};
+
+const MODE_STYLE: Record<
+  GameMode,
+  { band: string; border: string; iconBg: string; text: string; shortLabel: string }
+> = {
+  story: {
+    band: 'bg-gradient-to-r from-[#f59e0b] to-[#d97706]',
+    border: 'border-amber-400',
+    iconBg: 'bg-[#543008]',
+    text: 'text-amber-300',
+    shortLabel: 'Verhaal',
+  },
+  survival: {
+    band: 'bg-gradient-to-r from-[#f43f5e] to-[#be123c]',
+    border: 'border-rose-400',
+    iconBg: 'bg-[#540d1d]',
+    text: 'text-rose-300',
+    shortLabel: 'Overleving',
+  },
+  club_arena: {
+    band: 'bg-gradient-to-r from-[#10b981] to-[#047857]',
+    border: 'border-emerald-400',
+    iconBg: 'bg-[#083f2e]',
+    text: 'text-emerald-300',
+    shortLabel: 'Club',
+  },
+  showdown: {
+    band: 'bg-gradient-to-r from-[#fb923c] to-[#ea580c]',
+    border: 'border-orange-400',
+    iconBg: 'bg-[#5c2007]',
+    text: 'text-orange-300',
+    shortLabel: 'Showdown',
+  },
 };
 
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   progress,
-  selectedStartLevel,
   selectedGameMode,
   equippedHero,
   equippedOutfit,
   activeClub,
   pendingShowdownCount,
+  isLoggedIn = false,
   canInstallApp,
   isAppInstalled,
   installTip,
   muted,
+  onSignIn,
   onSelectStartLevel,
   onSelectGameMode,
   onCycleHero,
@@ -121,21 +168,25 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onToggleMute,
 }) => {
   const [emote, setEmote] = useState<HeroEmote>('wave');
+  const [eventDrawerOpen, setEventDrawerOpen] = useState(false);
   const [biomeListOpen, setBiomeListOpen] = useState(false);
-  const [previewHoodie, setPreviewHoodie] = useState(
-    equippedHero === 'meerkat' && equippedOutfit === 'default'
-  );
 
-  const selectedMap = getMapForLevel(selectedStartLevel);
+  const season = getCurrentSeasonTheme();
+  const currentLockedLevel = Math.min(
+    130,
+    Math.max(1, progress.highestLevel, progress.lastCheckpointLevel ?? 1),
+  );
+  const selectedMap = getMapForLevel(currentLockedLevel);
   const heroDef = getHeroById(equippedHero);
   const displayName = progress.displayName || 'Stokstaart';
   const titleDef = getProfileTitleById(progress.profileTitle);
-  const iconId = (progress.profileIcon || 'meerkat') as AvatarIconId;
+  const iconId = (progress.profileIcon || 'hoodie_meerkat') as AvatarIconId;
   const checkpointLevel = Math.max(1, progress.lastCheckpointLevel ?? 1);
   const unlockedHeroesCount = HEROES.filter((h) => h.unlockLevel <= progress.highestLevel).length;
 
+  // Hoodie skin is exclusively unlocked by signing in with Google
   const shownOutfit: OutfitId =
-    previewHoodie && equippedOutfit === 'default' ? 'grey_hoodie' : equippedOutfit;
+    !isLoggedIn && equippedOutfit === 'grey_hoodie' ? 'default' : equippedOutfit;
 
   const triggerEmote = (next: HeroEmote) => {
     setEmote('idle');
@@ -147,644 +198,951 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     label: string;
     sub: string;
     icon: React.ReactNode;
-    accent: string;
     badge?: number;
   }> = [
     {
       id: 'story',
       label: 'Verhaal',
-      sub: 'Red dieren',
-      icon: <Compass size={16} />,
-      accent: 'text-amber-300',
+      sub: `${selectedMap.name} · Lvl ${currentLockedLevel}`,
+      icon: <Compass size={19} />,
     },
     {
       id: 'survival',
       label: 'Overleving',
       sub: 'Zo lang mogelijk',
-      icon: <Flame size={16} />,
-      accent: 'text-rose-300',
+      icon: <Flame size={19} />,
     },
     {
       id: 'club_arena',
       label: 'Club Arena',
-      sub: activeClub ? `[${activeClub.tag}] Arena` : 'Grote co-op map',
-      icon: <Users size={16} />,
-      accent: 'text-emerald-300',
+      sub: activeClub ? `[${activeClub.tag}] Co-op map` : 'Samen spelen',
+      icon: <Users size={19} />,
     },
     {
       id: 'showdown',
       label: 'Showdown',
-      sub: 'Vriend of BOT 1v1',
-      icon: <Swords size={16} />,
-      accent: 'text-orange-300',
+      sub: '1v1 Vriend of BOT',
+      icon: <Swords size={19} />,
       badge: pendingShowdownCount > 0 ? pendingShowdownCount : undefined,
     },
   ];
 
+  const activeModeObj = modes.find((m) => m.id === selectedGameMode) ?? modes[0];
+  const activeModeStyle = MODE_STYLE[selectedGameMode];
+
   const handleModeClick = (mode: GameMode) => {
     onSelectGameMode(mode);
+    setEventDrawerOpen(false);
+    setBiomeListOpen(false);
     if (mode === 'club_arena') onOpenClubs();
   };
 
   const playLabel =
     selectedGameMode === 'survival'
-      ? 'Start Overleving'
+      ? 'OVERLEVEN'
       : selectedGameMode === 'club_arena'
-        ? 'Open Club'
+        ? 'OPEN CLUB'
         : selectedGameMode === 'showdown'
-          ? 'Speel tegen BOT'
-          : 'Spelen';
+          ? 'VS BOT'
+          : 'SPELEN';
 
-  const navItems: Array<{
+  // Social / Community right-rail tiles (Winkel is top-left, Helden & Clubs are right above the game card!)
+  const rightRailTiles: Array<{
     label: string;
-    sub: string;
     icon: React.ReactNode;
     onClick: () => void;
-    accent: string;
+    tileBg: string;
+    borderBottom: string;
+    iconWrap: string;
     tag?: string;
     badgeCount?: number;
   }> = [
     {
-      label: 'Helden',
-      sub: `${unlockedHeroesCount}/${HEROES.length} vrijgespeeld`,
-      icon: <Sparkles size={17} />,
-      onClick: onOpenHeroes,
-      accent: 'text-amber-300',
-    },
-    {
-      label: 'Winkel',
-      sub: 'Zwaarden, schilden & outfits',
-      icon: <ShoppingBag size={17} />,
-      onClick: onOpenShop,
-      accent: 'text-yellow-300',
-    },
-    {
-      label: 'Nieuws',
-      sub: 'Introvideo & updates',
-      icon: <Newspaper size={17} />,
-      onClick: onOpenNews,
-      accent: 'text-orange-300',
-      tag: 'Video',
-    },
-    {
-      label: 'Clubs',
-      sub: activeClub ? `Club [${activeClub.tag}]` : 'Chat & grote arena',
-      icon: <Users size={17} />,
-      onClick: onOpenClubs,
-      accent: 'text-emerald-300',
-    },
-    {
       label: 'Vrienden',
-      sub: 'Samen & 1v1 Showdown',
-      icon: <UserPlus size={17} />,
+      icon: <UserPlus size={18} strokeWidth={2.5} />,
       onClick: onOpenFriends,
-      accent: 'text-sky-300',
+      tileBg: 'bg-gradient-to-b from-[#38bdf8] to-[#0284c7]',
+      borderBottom: 'border-b-[#074c73]',
+      iconWrap: 'bg-[#063c5b] text-[#e0f2fe]',
       badgeCount: pendingShowdownCount > 0 ? pendingShowdownCount : undefined,
     },
     {
       label: 'Ranglijst',
-      sub: 'Top 25 spelers',
-      icon: <Trophy size={17} />,
+      icon: <Trophy size={18} strokeWidth={2.5} />,
       onClick: onOpenLeaderboard,
-      accent: 'text-amber-200',
+      tileBg: 'bg-gradient-to-b from-[#fde047] to-[#ca8a04]',
+      borderBottom: 'border-b-[#714602]',
+      iconWrap: 'bg-[#5d3a02] text-[#fef9c3]',
+    },
+    {
+      label: 'Nieuws',
+      icon: <Newspaper size={18} strokeWidth={2.5} />,
+      onClick: onOpenNews,
+      tileBg: 'bg-gradient-to-b from-[#fb7185] to-[#e11d48]',
+      borderBottom: 'border-b-[#7d0e28]',
+      iconWrap: 'bg-[#660b21] text-[#ffe4e6]',
+      tag: 'VIDEO',
     },
     {
       label: 'Beoordelen',
-      sub: '1–5 sterren & feedback',
-      icon: <Star size={17} className="fill-amber-300/30" />,
+      icon: <Star size={18} strokeWidth={2.5} className="fill-current" />,
       onClick: onOpenReview,
-      accent: 'text-amber-300',
+      tileBg: 'bg-gradient-to-b from-[#c084fc] to-[#7c3aed]',
+      borderBottom: 'border-b-[#471c94]',
+      iconWrap: 'bg-[#38137a] text-[#f3e8ff]',
     },
   ];
 
-  return (
+  const renderMapList = (compact?: boolean) => (
     <div
-      className="fixed inset-0 z-20 flex flex-col md:flex-row overflow-hidden text-[#fff6e5]"
-      style={{ background: BIOME_BG[selectedMap.id] ?? BIOME_BG.savanna }}
+      className={`${
+        compact ? 'max-h-36 flex gap-1.5 overflow-x-auto' : 'max-h-52 space-y-1 overflow-y-auto'
+      } rounded-xl border-2 border-[#0e0804] bg-[#1a110a] p-2 shadow-xl`}
     >
-      {/* ==================== DESKTOP LEFT SIDEBAR ==================== */}
-      <aside className="hidden md:flex md:w-[258px] lg:w-[280px] shrink-0 flex-col gap-3 border-r border-amber-300/20 bg-[#1a110a]/92 p-4 z-30 overflow-y-auto">
-        {/* Brand emblem with Hoodie Meerkat app icon */}
-        <div className="flex items-center gap-3 pb-2 border-b border-amber-200/12">
-          <img
-            src="./app-icon.jpg"
-            alt="Dierenwacht"
-            className="h-12 w-12 rounded-2xl border-2 border-amber-400/60 object-cover shadow-lg shrink-0"
-          />
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl font-black tracking-tight text-amber-300 leading-none drop-shadow">
-              Dierenwacht
-            </h1>
-            <div className="mt-1 text-[10px] font-bold tracking-wider uppercase text-amber-100/70">
-              Stokstaart &amp; Vrienden
-            </div>
-          </div>
-        </div>
-
-        {/* Account Profile Card */}
-        <button
-          type="button"
-          onClick={onOpenProfile}
-          className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-300/30 bg-[#261910] p-2.5 text-left hover:border-amber-300/70 hover:bg-[#312015] transition cursor-pointer shadow-md"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#130c07] border border-amber-300/35">
-              <ProfileIcon iconId={iconId} size={24} />
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-black text-white leading-tight">
-                {displayName}
-              </div>
-              <div className="truncate text-[11px] font-bold text-amber-300 leading-tight">
-                {titleDef.label}
-              </div>
-            </div>
-          </div>
-          <ChevronRight size={15} className="text-amber-200/60 shrink-0" />
-        </button>
-
-        {/* Game Mode Selector */}
-        <div className="space-y-1.5">
-          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200/65 px-0.5">
-            Spelmodus
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {modes.map((m) => {
-              const active = selectedGameMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => handleModeClick(m.id)}
-                  className={`relative flex flex-col items-start gap-0.5 rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                    active
-                      ? 'border-orange-400 bg-orange-500/22 shadow-inner'
-                      : 'border-white/10 bg-[#261910] hover:border-amber-300/40 hover:bg-[#312015]'
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className={m.accent}>{m.icon}</span>
-                    {m.badge && (
-                      <span className="rounded-md bg-orange-500 px-1.5 py-0.5 text-[10px] font-black text-white leading-none">
-                        {m.badge}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs font-black text-white leading-tight mt-0.5">
-                    {m.label}
-                  </div>
-                  <div className="text-[10px] font-semibold text-amber-100/65 leading-tight truncate w-full">
-                    {m.sub}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Biome / Map Picker */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between px-0.5">
-            <span className="text-[10px] font-black uppercase tracking-wider text-amber-200/65">
-              Gebied ({MAPS.length} mappen)
-            </span>
-            <span className="text-[10px] font-bold text-amber-300">
-              Max Lvl {progress.highestLevel}
-            </span>
-          </div>
+      {MAPS.map((m) => {
+        const isCurrent = selectedMap.id === m.id;
+        const isCompleted = currentLockedLevel > m.endLevel;
+        return (
           <button
+            key={m.id}
             type="button"
-            onClick={() => setBiomeListOpen((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-300/25 bg-[#261910] px-3 py-2.5 text-left hover:border-amber-300/60 transition cursor-pointer"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <MapPin size={15} className="text-amber-300 shrink-0" />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-black text-white">{selectedMap.name}</div>
-                <div className="text-[10px] font-semibold text-amber-200/70">
-                  Lvl {selectedMap.startLevel}–{selectedMap.endLevel}
-                </div>
-              </div>
-            </div>
-            <ChevronDown
-              size={15}
-              className={`text-amber-200/70 transition-transform shrink-0 ${
-                biomeListOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          {biomeListOpen && (
-            <div className="max-h-44 overflow-y-auto space-y-1 rounded-xl border border-amber-300/20 bg-[#140d08] p-1.5">
-              {MAPS.map((m) => {
-                const unlocked = progress.highestLevel >= m.startLevel;
-                const active = selectedMap.id === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => {
-                      onSelectStartLevel(m.startLevel);
-                      setBiomeListOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer ${
-                      active
-                        ? 'bg-amber-500/25 border border-amber-400/60'
-                        : unlocked
-                          ? 'hover:bg-[#2a1c12] border border-transparent'
-                          : 'opacity-45 cursor-not-allowed border border-transparent'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-white">{m.name}</div>
-                      <div className="text-[10px] text-amber-200/70">
-                        {unlocked ? `Lvl ${m.startLevel}–${m.endLevel}` : `Vrij bij lvl ${m.startLevel}`}
-                      </div>
-                    </div>
-                    {!unlocked && <Lock size={12} className="text-amber-200/50 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Spacer */}
-        <div className="flex-1" />
-
-        {/* Primary Brown-Orange Play Button */}
-        <div className="space-y-1.5 pt-2">
-          {selectedGameMode === 'story' && checkpointLevel > 1 && (
-            <div className="text-center text-[11px] font-bold text-emerald-300">
-              Checkpoint: Lvl {checkpointLevel} (gered dier)
-            </div>
-          )}
-          {selectedGameMode === 'showdown' && (
-            <button
-              type="button"
-              onClick={onOpenFriends}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/18 px-4 py-2 text-xs font-black text-sky-200 hover:bg-sky-500/28 transition cursor-pointer"
-            >
-              <UserPlus size={14} /> Daag vriend uit (1v1)
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={selectedGameMode === 'showdown' ? onPlayVsBot : onStart}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#E8711A] via-[#C44D12] to-[#7A320E] px-5 py-3.5 text-base font-black text-white shadow-xl shadow-[#3d1806]/70 hover:from-[#F2822E] hover:via-[#D45A1B] hover:to-[#8C3B12] active:scale-[0.98] transition cursor-pointer"
-          >
-            {selectedGameMode === 'showdown' ? <Bot size={19} /> : <Play size={19} fill="currentColor" />}
-            <span>{playLabel}</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* ==================== MOBILE TOP BAR ==================== */}
-      <header className="relative z-30 flex md:hidden items-center justify-between gap-2 px-3 pt-2.5 pb-1">
-        <div className="flex items-center gap-2 min-w-0">
-          <img
-            src="./app-icon.jpg"
-            alt="Dierenwacht"
-            className="h-9 w-9 rounded-xl border border-amber-400/60 object-cover shrink-0"
-          />
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="flex items-center gap-2 rounded-xl border border-amber-300/30 bg-[#1e150e]/92 px-2 py-1 text-left cursor-pointer min-w-0"
-          >
-            <ProfileIcon iconId={iconId} size={18} />
-            <div className="min-w-0">
-              <div className="truncate text-xs font-black text-white max-w-[92px] leading-tight">
-                {displayName}
-              </div>
-              <div className="truncate text-[9px] font-bold text-amber-300 max-w-[92px] leading-tight">
-                {titleDef.label}
-              </div>
-            </div>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="rounded-lg border border-amber-300/25 bg-[#1e150e]/92 px-2 py-1 text-[11px] font-black text-amber-300">
-            {progress.bananas.toLocaleString('nl-NL')} 🍌
-          </div>
-          <div className="rounded-lg border border-sky-300/25 bg-[#1e150e]/92 px-2 py-1 text-[11px] font-black text-sky-300">
-            {progress.skinPoints ?? 0} ✦
-          </div>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-[#1e150e]/92 text-amber-100 cursor-pointer"
-            aria-label={muted ? 'Geluid aan' : 'Geluid uit'}
-          >
-            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-          </button>
-        </div>
-      </header>
-
-      {/* ==================== CENTER UNOBSTRUCTED 3D STAGE ==================== */}
-      <div className="relative flex-1 min-w-0 min-h-0 flex flex-col items-center justify-end overflow-hidden">
-        {/* Subtle hero / biome label */}
-        <div className="pointer-events-none absolute top-2 md:top-5 inset-x-0 flex flex-col items-center z-10 px-4">
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-black tracking-wide text-amber-100 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-            <span>{heroDef.name}</span>
-            <span className="text-amber-300/60">•</span>
-            <span className="text-orange-300">
-              {shownOutfit === 'grey_hoodie' ? 'Grijze hoodie' : selectedMap.name}
-            </span>
-          </div>
-          {activeClub && (
-            <div className="mt-0.5 text-[11px] font-bold text-emerald-300 drop-shadow">
-              Club [{activeClub.tag}] {activeClub.name}
-            </div>
-          )}
-        </div>
-
-        {/* Interactive Three.js 3D Character (face fully visible, layout-isolated!) */}
-        <div className="absolute inset-0 flex items-center justify-center overflow-hidden [contain:layout_size]">
-          <Hero3DCanvas
-            heroId={equippedHero}
-            outfitId={shownOutfit}
-            mapId={selectedMap.id}
-            emote={emote}
-            onEmoteDone={() => setEmote('idle')}
-            className="w-full h-full max-w-2xl"
-          />
-        </div>
-
-        {/* Compact Emote & Outfit Controls directly under feet */}
-        <div className="relative z-20 mb-2 md:mb-5 flex flex-wrap items-center justify-center gap-1.5 px-3">
-          <button
-            type="button"
-            onClick={() => triggerEmote('wave')}
-            className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#1e150e]/92 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:border-amber-300/60 cursor-pointer"
-          >
-            <Hand size={13} className="text-amber-300" /> Zwaaien
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerEmote('dance')}
-            className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#1e150e]/92 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:border-amber-300/60 cursor-pointer"
-          >
-            <Music size={13} className="text-emerald-300" /> Dansen
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerEmote('attack')}
-            className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#1e150e]/92 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:border-amber-300/60 cursor-pointer"
-          >
-            <Sword size={13} className="text-orange-300" /> Aanval
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerEmote('cheer')}
-            className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-[#1e150e]/92 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:border-amber-300/60 cursor-pointer"
-          >
-            <Sparkles size={13} className="text-yellow-300" /> Juichen
-          </button>
-
-          {equippedOutfit === 'default' && (
-            <button
-              type="button"
-              onClick={() => setPreviewHoodie((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
-                previewHoodie
-                  ? 'border-orange-400/70 bg-orange-500/25 text-orange-200'
-                  : 'border-white/15 bg-[#1e150e]/92 text-amber-100/80'
-              }`}
-            >
-              <Shirt size={13} /> Hoodie {previewHoodie ? 'aan' : 'uit'}
-            </button>
-          )}
-
-          {unlockedHeroesCount > 1 && (
-            <button
-              type="button"
-              onClick={onCycleHero}
-              className="rounded-xl border border-amber-300/35 bg-[#1e150e]/92 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-[#2f2116] cursor-pointer"
-            >
-              Volgende held
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* ==================== DESKTOP RIGHT SIDEBAR ==================== */}
-      <aside className="hidden md:flex md:w-[242px] lg:w-[264px] shrink-0 flex-col gap-2.5 border-l border-amber-300/20 bg-[#1a110a]/92 p-4 z-30 overflow-y-auto">
-        {/* Currencies */}
-        <div className="grid grid-cols-2 gap-2 pb-1">
-          <div className="rounded-xl border border-amber-300/25 bg-[#261910] px-2.5 py-2 text-center">
-            <div className="text-sm font-black text-amber-300 font-mono-num">
-              {progress.bananas.toLocaleString('nl-NL')}
-            </div>
-            <div className="text-[10px] font-bold text-amber-100/70">Bananen</div>
-          </div>
-          <div className="rounded-xl border border-sky-300/25 bg-[#261910] px-2.5 py-2 text-center">
-            <div className="text-sm font-black text-sky-300 font-mono-num">
-              {(progress.skinPoints ?? 0).toLocaleString('nl-NL')}
-            </div>
-            <div className="text-[10px] font-bold text-sky-100/70">Skinpt</div>
-          </div>
-        </div>
-
-        {/* Full Side Navigation */}
-        <div className="space-y-1.5 flex-1">
-          {navItems.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              onClick={item.onClick}
-              className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#261910] px-3 py-2.5 text-left hover:border-amber-300/45 hover:bg-[#312015] transition cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#160f09] ${item.accent}`}>
-                  {item.icon}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-black text-white truncate">{item.label}</span>
-                    {item.tag && (
-                      <span className="rounded bg-orange-500/30 border border-orange-400/50 px-1.5 py-0.5 text-[9px] font-black uppercase text-orange-200 leading-none">
-                        {item.tag}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] font-semibold text-amber-100/65 truncate">
-                    {item.sub}
-                  </div>
-                </div>
-              </div>
-              {item.badgeCount ? (
-                <span className="rounded-md bg-orange-500 px-1.5 py-0.5 text-[10px] font-black text-white shrink-0">
-                  {item.badgeCount}
-                </span>
-              ) : (
-                <ChevronRight size={14} className="text-amber-100/35 shrink-0" />
-              )}
-            </button>
-          ))}
-        </div>
-
-        {/* Download App + Audio controls */}
-        <div className="space-y-2 pt-2 border-t border-amber-200/12">
-          <button
-            type="button"
-            onClick={onInstallApp}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-black transition cursor-pointer ${
-              isAppInstalled
-                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-                : canInstallApp
-                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                  : 'border-white/15 bg-[#261910] text-amber-100 hover:border-amber-300/45'
+            disabled={!isCurrent}
+            onClick={() => {
+              if (isCurrent) onSelectStartLevel(currentLockedLevel);
+              setBiomeListOpen(false);
+            }}
+            className={`${compact ? 'shrink-0 px-3 py-2' : 'flex w-full items-center justify-between gap-2 px-3 py-2'} rounded-lg border-2 text-left transition ${
+              isCurrent
+                ? 'border-amber-400 bg-amber-500/25 cursor-pointer'
+                : isCompleted
+                  ? 'border-emerald-500/30 bg-emerald-950/30 opacity-70 cursor-not-allowed'
+                  : 'border-white/5 bg-[#241810] opacity-45 cursor-not-allowed'
             }`}
           >
-            <Download size={15} />
-            <span>{isAppInstalled ? 'App geïnstalleerd' : 'Download app'}</span>
-          </button>
-          {installTip && (
-            <div className="rounded-lg border border-amber-300/25 bg-[#140d08] px-2.5 py-1.5 text-[10px] leading-snug text-amber-100/85">
-              {installTip}
+            <div className="min-w-0">
+              <div className="truncate text-xs font-black text-white">{m.name}</div>
+              <div className="text-[10px] font-bold text-amber-200/80 whitespace-nowrap">
+                {isCurrent
+                  ? `Huidig · Lvl ${currentLockedLevel}`
+                  : isCompleted
+                    ? 'Voltooid ✓'
+                    : `Vrij bij lvl ${m.startLevel}`}
+              </div>
             </div>
-          )}
+            {!compact && !isCurrent && !isCompleted && (
+              <Lock size={13} className="text-amber-200/50 shrink-0" />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
 
-          <div className="grid grid-cols-2 gap-1.5">
+  return (
+    <div
+      className="fixed inset-0 z-20 overflow-hidden text-[#fff6e5] select-none"
+      style={{ background: BIOME_BG[selectedMap.id] ?? BIOME_BG.savanna }}
+    >
+      {/* Subtle sunlit spotlight directly behind the 3D hero pedestal */}
+      <div
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 48%, rgba(255,214,130,0.18) 0%, rgba(255,168,66,0.06) 28%, transparent 56%)',
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Dynamic seasonal atmospheric tint across full lobby */}
+      <div
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{ background: season.overlayGradient }}
+        aria-hidden="true"
+      />
+
+      {/* Twinkling festive holiday string lights across full top edge */}
+      {season.hasLights && season.lightColors.length > 0 && (
+        <div
+          className="pointer-events-none absolute top-0 inset-x-0 z-20 flex items-start justify-around px-3 pt-0.5"
+          aria-hidden="true"
+        >
+          <div className="absolute top-[4px] inset-x-0 h-[1.5px] bg-white/25" />
+          {Array.from({ length: 12 }, (_, idx) => {
+            const color = season.lightColors[idx % season.lightColors.length];
+            return (
+              <span
+                key={idx}
+                className="animate-light-twinkle block h-2.5 w-2.5 rounded-full shadow-md"
+                style={{
+                  backgroundColor: color,
+                  boxShadow: `0 0 8px 2px ${color}`,
+                  animationDelay: `${(idx * 0.23).toFixed(2)}s`,
+                  transform: `translateY(${idx % 2 === 0 ? 1 : 5}px)`,
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {/* Ambient falling seasonal particles across full viewport */}
+      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
+        {SEASON_PARTICLES.map((p) => {
+          const color = season.particleColors[p.id % season.particleColors.length];
+          const isRound = season.particleKind === 'snow' || season.particleKind === 'spark';
+          return (
+            <span
+              key={p.id}
+              className="animate-season-fall absolute top-0"
+              style={{
+                left: `${p.left}%`,
+                width: `${p.size}px`,
+                height: `${isRound ? p.size : p.size * 1.4}px`,
+                borderRadius: isRound
+                  ? '9999px'
+                  : season.particleKind === 'petal'
+                    ? '9999px 0'
+                    : '2px',
+                backgroundColor: color,
+                opacity: season.particleKind === 'snow' ? 0.85 : 0.72,
+                boxShadow:
+                  season.particleKind === 'snow' ? '0 0 6px rgba(255,255,255,0.65)' : undefined,
+                animationDuration: `${p.duration}s`,
+                animationDelay: `${p.delay}s`,
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Interactive Three.js 3D Character — full-viewport unobstructed stage */}
+      <div className="absolute inset-0 z-[5] flex items-center justify-center overflow-hidden [contain:layout_size]">
+        <Hero3DCanvas
+          heroId={equippedHero}
+          outfitId={shownOutfit}
+          mapId={selectedMap.id}
+          emote={emote}
+          onEmoteDone={() => setEmote('idle')}
+          className="w-full h-full max-w-3xl"
+        />
+      </div>
+
+      {/* ==================== DESKTOP HUD (Brawl Stars-inspired floating layout) ==================== */}
+      <div className="pointer-events-none fixed inset-0 z-30 hidden md:flex flex-col justify-between p-4 lg:p-5">
+        {/* TOP BAR: Profile plate + Winkel (left) | Season emblem (center) | Currencies & Audio (right) */}
+        <header className="flex items-start justify-between gap-4">
+          {/* Top-Left: Profile Plate + Brand Icon + Prominent Winkel Tile RIGHT AT THE TOP */}
+          <div className="pointer-events-auto flex flex-col gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="./app-icon.jpg?v=3"
+                alt="Dierenwacht"
+                className="h-12 w-12 rounded-2xl border-2 border-[#120b06] border-b-[4px] object-cover shadow-xl shrink-0"
+              />
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="group flex items-center gap-2.5 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#25180f] px-3.5 py-1.5 text-left shadow-[0_6px_0_rgba(0,0,0,0.45)] hover:bg-[#322115] active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.45)] transition cursor-pointer"
+              >
+                <div className="skew-x-6 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-amber-400/70 bg-[#140c06] shadow-inner">
+                  <ProfileIcon iconId={iconId} size={24} />
+                </div>
+                <div className="skew-x-6 min-w-0 pr-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-black tracking-wide text-white max-w-[140px] drop-shadow">
+                      {displayName}
+                    </span>
+                    <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-[#2a1604] leading-none whitespace-nowrap shrink-0">
+                      LVL {currentLockedLevel}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold leading-none">
+                    <span className="truncate text-amber-300">{titleDef.label}</span>
+                    {activeClub && (
+                      <span className="rounded bg-emerald-500/25 border border-emerald-400/50 px-1 py-0.5 text-[9px] font-black text-emerald-200 whitespace-nowrap shrink-0">
+                        [{activeClub.tag}]
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* WINKEL — Helemaal bovenaan op de linkerzij (net zoals Brawl Stars Shop!) */}
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="flex w-[178px] items-center gap-2.5 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#8a4d03] bg-gradient-to-b from-[#ffd952] to-[#f59e0b] px-3 py-2 text-left shadow-[0_6px_0_rgba(0,0,0,0.42)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.42)] transition cursor-pointer"
+            >
+              <div className="skew-x-6 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#7a4202] text-[#fff6cc] shadow-inner">
+                <ShoppingBag size={19} strokeWidth={2.5} />
+              </div>
+              <div className="skew-x-6 min-w-0">
+                <div className="text-sm font-black uppercase tracking-tight leading-none text-white drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
+                  Winkel
+                </div>
+                <div className="mt-0.5 text-[10px] font-extrabold leading-none text-amber-950/85">
+                  Zwaarden &amp; skins
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {/* Top-Center: Crisp Seasonal Badge & Title */}
+          <div className="pointer-events-none flex flex-col items-center">
+            <div className="font-display text-2xl lg:text-3xl font-black tracking-tight text-amber-300 drop-shadow-[0_3px_0_#1f1005] leading-none">
+              DIERENWACHT
+            </div>
+            <div
+              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border-2 border-[#120b06] bg-[#1e140c]/92 px-2.5 py-0.5 text-[11px] font-black tracking-wide shadow"
+              style={{ color: season.accentHex }}
+            >
+              <span>{season.emoji}</span>
+              <span>{season.label}</span>
+            </div>
+          </div>
+
+          {/* Top-Right: Chunky Currency Bars + Audio Controls */}
+          <div className="pointer-events-auto flex items-center gap-2">
+            <div className="flex items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#25180f] px-3 py-1.5 shadow-[0_5px_0_rgba(0,0,0,0.4)]">
+              <span className="skew-x-6 text-base leading-none" aria-hidden="true">
+                🍌
+              </span>
+              <span className="skew-x-6 font-mono-num text-sm font-black text-amber-300 whitespace-nowrap">
+                {progress.bananas.toLocaleString('nl-NL')}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#25180f] px-3 py-1.5 shadow-[0_5px_0_rgba(0,0,0,0.4)]">
+              <span className="skew-x-6 text-base leading-none text-sky-300" aria-hidden="true">
+                ✦
+              </span>
+              <span className="skew-x-6 font-mono-num text-sm font-black text-sky-300 whitespace-nowrap">
+                {(progress.skinPoints ?? 0).toLocaleString('nl-NL')}
+              </span>
+            </div>
             <button
               type="button"
               onClick={onOpenAudio}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#261910] py-2 text-[11px] font-bold text-amber-100 hover:bg-[#312015] cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#2c1d12] text-amber-100 shadow-[0_4px_0_rgba(0,0,0,0.4)] hover:bg-[#3a2618] active:translate-y-0.5 transition cursor-pointer shrink-0"
+              aria-label="Geluid instellingen"
             >
-              <Settings2 size={14} /> Geluid
+              <Settings2 size={17} />
             </button>
             <button
               type="button"
               onClick={onToggleMute}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-[#261910] py-2 text-[11px] font-bold text-amber-100 hover:bg-[#312015] cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#2c1d12] text-amber-100 shadow-[0_4px_0_rgba(0,0,0,0.4)] hover:bg-[#3a2618] active:translate-y-0.5 transition cursor-pointer shrink-0"
+              aria-label={muted ? 'Geluid aan' : 'Geluid uit'}
             >
-              {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-              {muted ? 'Uit' : 'Aan'}
+              {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
             </button>
           </div>
-        </div>
-      </aside>
+        </header>
 
-      {/* ==================== MOBILE BOTTOM DOCK ==================== */}
-      <footer
-        className="relative z-30 flex md:hidden flex-col gap-2 border-t border-amber-300/20 bg-[#1a110a]/96 px-3 pt-2.5 pb-3"
-        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
-      >
-        {/* Expandable biome picker on mobile */}
-        {biomeListOpen && (
-          <div className="w-full overflow-x-auto rounded-xl border border-amber-300/30 bg-[#140d08] p-1.5">
-            <div className="flex gap-1.5">
-              {MAPS.map((m) => {
-                const unlocked = progress.highestLevel >= m.startLevel;
-                const active = selectedMap.id === m.id;
+        {/* MIDDLE RIGHT: Clean Social & Extra Tiles (Vrienden, Ranglijst, Nieuws, Beoordelen, App) */}
+        <div className="flex items-center justify-end my-auto">
+          <nav className="pointer-events-auto flex flex-col gap-2.5 w-[160px] lg:w-[172px]">
+            {rightRailTiles.map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={tile.onClick}
+                className={`relative flex items-center gap-2.5 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[4px] ${tile.tileBg} ${tile.borderBottom} px-2.5 py-2 text-left text-white shadow-[0_5px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.4)] transition cursor-pointer`}
+              >
+                <div
+                  className={`skew-x-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/30 shadow-inner ${tile.iconWrap}`}
+                >
+                  {tile.icon}
+                </div>
+                <div className="skew-x-6 min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-black uppercase tracking-tight leading-none text-white drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
+                    {tile.label}
+                  </div>
+                </div>
+                {tile.tag && (
+                  <span className="skew-x-6 absolute -top-2 right-1 rounded bg-[#140d08] border border-white/60 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider text-amber-300 leading-none">
+                    {tile.tag}
+                  </span>
+                )}
+                {tile.badgeCount && (
+                  <span className="skew-x-6 absolute -top-2 -left-2 flex h-5 min-w-[20px] items-center justify-center rounded-md border-2 border-[#120b06] bg-red-500 px-1 text-[10px] font-black text-white shadow">
+                    {tile.badgeCount}
+                  </span>
+                )}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={onInstallApp}
+              className={`flex items-center justify-center gap-1.5 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[4px] px-2.5 py-1.5 text-xs font-black uppercase tracking-tight shadow-[0_4px_0_rgba(0,0,0,0.35)] active:translate-y-0.5 transition cursor-pointer ${
+                isAppInstalled
+                  ? 'bg-emerald-600 border-b-emerald-950 text-white'
+                  : canInstallApp
+                    ? 'bg-[#2a1c12] border-b-[#120b06] text-amber-300 hover:bg-[#382618]'
+                    : 'bg-[#23170e] border-b-[#120b06] text-amber-100/90 hover:bg-[#322115]'
+              }`}
+            >
+              <Download size={14} className="skew-x-6" />
+              <span className="skew-x-6 whitespace-nowrap">
+                {isAppInstalled ? 'Geïnstalleerd' : 'Download app'}
+              </span>
+            </button>
+            {installTip && (
+              <div className="rounded-lg border border-amber-300/30 bg-[#140d08]/95 px-2.5 py-1.5 text-[10px] leading-snug text-amber-100/90 shadow-lg">
+                {installTip}
+              </div>
+            )}
+          </nav>
+        </div>
+
+        {/* BOTTOM BAR: Helden + Club + Event Slot Card (left) | Hero Emotes (center) | Giant SPELEN (right) */}
+        <footer className="flex items-end justify-between gap-4">
+          {/* Bottom-Left: Prominent HELDEN & CLUB tiles RIGHT ABOVE the game mode card! */}
+          <div className="pointer-events-auto relative w-[300px] lg:w-[340px] shrink-0">
+            {/* Pop-up 4-mode Game Selector */}
+            {eventDrawerOpen && (
+              <div className="mb-2.5 rounded-2xl border-2 border-[#0e0804] border-b-[5px] bg-[#21150c] p-2.5 shadow-2xl">
+                <div className="flex items-center justify-between px-1 pb-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                    Kies spelmodus
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEventDrawerOpen(false)}
+                    className="flex h-6 w-6 items-center justify-center rounded-md bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
+                    aria-label="Sluit modi"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {modes.map((m) => {
+                    const st = MODE_STYLE[m.id];
+                    const active = selectedGameMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleModeClick(m.id)}
+                        className={`relative overflow-hidden rounded-xl border-2 text-left transition cursor-pointer ${
+                          active
+                            ? `${st.border} bg-[#322114] shadow-md`
+                            : 'border-[#120b06] bg-[#191009] hover:border-amber-300/50'
+                        }`}
+                      >
+                        <div className={`${st.band} flex items-center justify-between px-2.5 py-1.5 text-white`}>
+                          <span>{m.icon}</span>
+                          {m.badge && (
+                            <span className="rounded bg-[#120b06] px-1.5 py-0.5 text-[9px] font-black text-amber-300 leading-none">
+                              {m.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="px-2.5 py-2">
+                          <div className="text-xs font-black uppercase tracking-tight text-white leading-tight">
+                            {m.label}
+                          </div>
+                          <div className="mt-0.5 text-[10px] font-bold text-amber-100/75 truncate">
+                            {m.sub}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Pop-up Locked Map Progress List */}
+            {biomeListOpen && !eventDrawerOpen && (
+              <div className="mb-2.5">
+                <div className="mb-1 flex items-center justify-between px-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-200 drop-shadow">
+                    Mappen ({MAPS.length}) · Huidig lvl {currentLockedLevel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBiomeListOpen(false)}
+                    className="rounded bg-[#1a110a] border border-amber-300/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 cursor-pointer"
+                  >
+                    Sluit
+                  </button>
+                </div>
+                {renderMapList(false)}
+              </div>
+            )}
+
+            {/* Prominent HELDEN & CLUB Tiles RIGHT ABOVE the Event / Spel Card */}
+            <div className="mb-2.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onOpenHeroes}
+                className="flex items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#8b2c04] bg-gradient-to-b from-[#fb923c] to-[#ea580c] px-2.5 py-2 text-left text-white shadow-[0_6px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.4)] transition cursor-pointer"
+              >
+                <div className="skew-x-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#6b2004] text-[#ffedd5] shadow-inner">
+                  <Sparkles size={17} strokeWidth={2.5} />
+                </div>
+                <div className="skew-x-6 min-w-0">
+                  <div className="truncate text-[13px] font-black uppercase tracking-tight leading-none drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
+                    Helden
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-extrabold leading-none text-orange-100">
+                    {unlockedHeroesCount}/{HEROES.length} vrij
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenClubs}
+                className="flex items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#04523b] bg-gradient-to-b from-[#34d399] to-[#059669] px-2.5 py-2 text-left text-white shadow-[0_6px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.4)] transition cursor-pointer"
+              >
+                <div className="skew-x-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#03422e] text-[#d1fae5] shadow-inner">
+                  <Users size={17} strokeWidth={2.5} />
+                </div>
+                <div className="skew-x-6 min-w-0">
+                  <div className="truncate text-[13px] font-black uppercase tracking-tight leading-none drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
+                    Club
+                  </div>
+                  <div className="mt-0.5 truncate text-[10px] font-extrabold leading-none text-emerald-100">
+                    {activeClub ? `[${activeClub.tag}]` : 'Chat & arena'}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Quick Mode Icon Strip */}
+            <div className="mb-1.5 flex items-center gap-1.5">
+              {modes.map((m) => {
+                const st = MODE_STYLE[m.id];
+                const active = selectedGameMode === m.id;
                 return (
                   <button
                     key={m.id}
                     type="button"
-                    disabled={!unlocked}
-                    onClick={() => {
-                      onSelectStartLevel(m.startLevel);
-                      setBiomeListOpen(false);
-                    }}
-                    className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-left cursor-pointer ${
+                    onClick={() => handleModeClick(m.id)}
+                    title={m.label}
+                    className={`relative flex-1 flex items-center justify-center gap-1 -skew-x-6 rounded-lg border-2 border-[#0e0804] py-1.5 text-[10px] font-black uppercase tracking-tight transition cursor-pointer ${
                       active
-                        ? 'border-amber-400 bg-amber-500/25'
-                        : unlocked
-                          ? 'border-white/10 bg-[#261910]'
-                          : 'border-white/5 opacity-45 cursor-not-allowed'
+                        ? `${st.band} border-b-[3px] text-white shadow`
+                        : 'bg-[#25180f] text-amber-100/75 hover:bg-[#332115]'
                     }`}
                   >
-                    <div className="text-[11px] font-black text-white">{m.name}</div>
-                    <div className="text-[9px] text-amber-200/70">
-                      {unlocked ? `Lvl ${m.startLevel}–${m.endLevel}` : `Lvl ${m.startLevel}`}
+                    <span className="skew-x-6 scale-75">{m.icon}</span>
+                    <span className="skew-x-6 whitespace-nowrap">{st.shortLabel}</span>
+                    {m.badge && (
+                      <span className="skew-x-6 absolute -top-1.5 -right-1 rounded-full bg-red-500 border border-[#0e0804] px-1 text-[8px] font-black text-white">
+                        {m.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Brawl Stars Event Slot Card */}
+            <div className="overflow-hidden -skew-x-3 rounded-2xl border-2 border-[#0e0804] border-b-[5px] bg-[#24170e] shadow-[0_7px_0_rgba(0,0,0,0.45)]">
+              <div
+                className={`${activeModeStyle.band} flex items-center justify-between px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white`}
+              >
+                <span className="skew-x-3 drop-shadow-[0_1px_0_rgba(0,0,0,0.4)]">
+                  {activeModeObj.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEventDrawerOpen(false);
+                    setBiomeListOpen((v) => !v);
+                  }}
+                  className="skew-x-3 inline-flex items-center gap-1 rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-black text-white hover:bg-black/45 cursor-pointer"
+                >
+                  <MapPin size={10} /> Lvl {currentLockedLevel}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setBiomeListOpen(false);
+                  setEventDrawerOpen((v) => !v);
+                }}
+                className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[#312014] transition cursor-pointer"
+              >
+                <div className="skew-x-3 flex items-center gap-3 min-w-0">
+                  <div
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-[#0e0804] ${activeModeStyle.iconBg} ${activeModeStyle.text} shadow-inner`}
+                  >
+                    {activeModeObj.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-black uppercase tracking-tight text-white leading-tight">
+                      {selectedGameMode === 'story' ? selectedMap.name : activeModeObj.label}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] font-bold text-amber-200/80">
+                      {activeModeObj.sub}
+                    </div>
+                  </div>
+                </div>
+                <div className="skew-x-3 flex items-center gap-1 rounded-lg bg-[#140c06] border border-amber-300/30 px-2 py-1 text-[10px] font-black uppercase text-amber-200 shrink-0">
+                  <span>Kies</span>
+                  {eventDrawerOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom-Center: Hero Nameplate & Emote Controls under pedestal */}
+          <div className="pointer-events-auto flex flex-col items-center gap-1.5 min-w-0">
+            <div className="text-sm font-black uppercase tracking-wider text-amber-100 drop-shadow-[0_2px_0_#1a0f07]">
+              {heroDef.name}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => triggerEmote('wave')}
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#24170e] px-2.5 py-1.5 text-[11px] font-extrabold text-amber-100 hover:bg-[#332216] active:translate-y-0.5 cursor-pointer"
+              >
+                <Hand size={13} className="text-amber-300" /> Zwaaien
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEmote('dance')}
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#24170e] px-2.5 py-1.5 text-[11px] font-extrabold text-amber-100 hover:bg-[#332216] active:translate-y-0.5 cursor-pointer"
+              >
+                <Music size={13} className="text-emerald-300" /> Dansen
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEmote('attack')}
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#24170e] px-2.5 py-1.5 text-[11px] font-extrabold text-amber-100 hover:bg-[#332216] active:translate-y-0.5 cursor-pointer"
+              >
+                <Sword size={13} className="text-orange-300" /> Aanval
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerEmote('cheer')}
+                className="inline-flex items-center gap-1 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#24170e] px-2.5 py-1.5 text-[11px] font-extrabold text-amber-100 hover:bg-[#332216] active:translate-y-0.5 cursor-pointer"
+              >
+                <Sparkles size={13} className="text-yellow-300" /> Juichen
+              </button>
+              {unlockedHeroesCount > 1 && (
+                <button
+                  type="button"
+                  onClick={onCycleHero}
+                  className="rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#362314] px-2.5 py-1.5 text-[11px] font-black text-amber-300 hover:bg-[#462f1c] active:translate-y-0.5 cursor-pointer whitespace-nowrap"
+                >
+                  Volgende held
+                </button>
+              )}
+              {!isLoggedIn && onSignIn && (
+                <button
+                  type="button"
+                  onClick={() => void onSignIn()}
+                  className="inline-flex items-center gap-1 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-gradient-to-b from-orange-500 to-orange-700 px-2.5 py-1.5 text-[11px] font-black text-white hover:brightness-110 active:translate-y-0.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Shirt size={13} /> Log in voor hoodie
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom-Right: Signature GIANT Brown-Orange SPELEN Button */}
+          <div className="pointer-events-auto flex flex-col items-end gap-2 w-[230px] lg:w-[260px] shrink-0">
+            {selectedGameMode === 'story' && checkpointLevel > 1 && (
+              <div className="rounded-lg border border-emerald-400/50 bg-[#0d241b]/95 px-2.5 py-0.5 text-[10px] font-black text-emerald-300 shadow">
+                Checkpoint: Lvl {checkpointLevel}
+              </div>
+            )}
+            {selectedGameMode === 'showdown' && (
+              <button
+                type="button"
+                onClick={onOpenFriends}
+                className="flex w-full items-center justify-center gap-2 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-gradient-to-b from-sky-400 to-sky-600 px-4 py-2 text-xs font-black uppercase tracking-wide text-white shadow-[0_5px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 transition cursor-pointer"
+              >
+                <UserPlus size={15} className="skew-x-6" />
+                <span className="skew-x-6 whitespace-nowrap">Daag vriend uit (1v1)</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={selectedGameMode === 'showdown' ? onPlayVsBot : onStart}
+              className="group relative flex w-full items-center justify-center gap-2.5 -skew-x-6 rounded-2xl border-[3px] border-[#1f0c03] border-b-[7px] border-b-[#421906] bg-gradient-to-b from-[#F48422] via-[#C94F12] to-[#7A320E] px-6 py-4 text-2xl font-black uppercase tracking-wider text-white shadow-[0_8px_0_rgba(0,0,0,0.48)] hover:from-[#FF9633] hover:via-[#DA5C1B] hover:to-[#8C3B12] active:translate-y-1 active:shadow-[0_3px_0_rgba(0,0,0,0.48)] transition cursor-pointer"
+            >
+              <span className="pointer-events-none absolute inset-x-3 top-1 h-2 rounded-full bg-white/25" />
+              <span className="skew-x-6 drop-shadow-[0_2px_0_rgba(0,0,0,0.55)]">
+                {selectedGameMode === 'showdown' ? (
+                  <Bot size={26} />
+                ) : (
+                  <Play size={26} fill="currentColor" />
+                )}
+              </span>
+              <span className="skew-x-6 whitespace-nowrap drop-shadow-[0_3px_0_#3b1504]">
+                {playLabel}
+              </span>
+            </button>
+          </div>
+        </footer>
+      </div>
+
+      {/* ==================== MOBILE HUD (Winkel top, Helden & Club above play!) ==================== */}
+      <div className="pointer-events-none fixed inset-0 z-30 flex md:hidden flex-col justify-between">
+        {/* Mobile Top Bar + Winkel right at the top */}
+        <header className="pointer-events-auto flex flex-col gap-2 px-3 pt-2.5 pb-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <img
+                src="./app-icon.jpg?v=3"
+                alt="Dierenwacht"
+                className="h-9 w-9 rounded-xl border-2 border-[#0e0804] object-cover shrink-0 shadow"
+              />
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="flex items-center gap-1.5 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#24170e] px-2.5 py-1 text-left shadow cursor-pointer min-w-0"
+              >
+                <span className="skew-x-6 shrink-0">
+                  <ProfileIcon iconId={iconId} size={18} />
+                </span>
+                <div className="skew-x-6 min-w-0">
+                  <div className="truncate text-[11px] font-black text-white max-w-[82px] leading-tight">
+                    {displayName}
+                  </div>
+                  <div className="text-[9px] font-black text-amber-300 leading-tight">
+                    Lvl {currentLockedLevel}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="-skew-x-6 rounded-lg border-2 border-[#0e0804] bg-[#24170e] px-2 py-1 text-[10px] font-black text-amber-300 shadow">
+                <span className="skew-x-6 inline-block">{progress.bananas.toLocaleString('nl-NL')} 🍌</span>
+              </div>
+              <div className="-skew-x-6 rounded-lg border-2 border-[#0e0804] bg-[#24170e] px-2 py-1 text-[10px] font-black text-sky-300 shadow">
+                <span className="skew-x-6 inline-block">{progress.skinPoints ?? 0} ✦</span>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-[#0e0804] bg-[#24170e] text-amber-100 cursor-pointer"
+                aria-label={muted ? 'Geluid aan' : 'Geluid uit'}
+              >
+                {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile Top Row: Winkel tile at top-left + Season chip on right */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="inline-flex items-center gap-1.5 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#8a4d03] bg-gradient-to-b from-[#ffd952] to-[#f59e0b] px-3 py-1.5 text-white shadow cursor-pointer"
+            >
+              <ShoppingBag size={14} strokeWidth={2.5} className="skew-x-6 text-[#6e3a02]" />
+              <span className="skew-x-6 text-xs font-black uppercase drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">
+                Winkel
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 rounded-lg border border-[#0e0804] bg-[#1e140c]/92 px-2.5 py-1 text-[10px] font-black shadow">
+              <span className="text-amber-100">{heroDef.name}</span>
+              <span className="text-amber-300/60">•</span>
+              <span style={{ color: season.accentHex }}>
+                {season.emoji} {season.label}
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile Center: emotes tucked neatly above footer */}
+        <div className="flex-1 flex flex-col items-center justify-end py-1 px-3">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 mb-1">
+            <button
+              type="button"
+              onClick={() => triggerEmote('wave')}
+              className="inline-flex items-center gap-1 rounded-lg border-2 border-[#0e0804] bg-[#24170e] px-2 py-1 text-[10px] font-extrabold text-amber-100 cursor-pointer"
+            >
+              <Hand size={12} className="text-amber-300" /> Zwaaien
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerEmote('dance')}
+              className="inline-flex items-center gap-1 rounded-lg border-2 border-[#0e0804] bg-[#24170e] px-2 py-1 text-[10px] font-extrabold text-amber-100 cursor-pointer"
+            >
+              <Music size={12} className="text-emerald-300" /> Dansen
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerEmote('attack')}
+              className="inline-flex items-center gap-1 rounded-lg border-2 border-[#0e0804] bg-[#24170e] px-2 py-1 text-[10px] font-extrabold text-amber-100 cursor-pointer"
+            >
+              <Sword size={12} className="text-orange-300" /> Aanval
+            </button>
+            {unlockedHeroesCount > 1 && (
+              <button
+                type="button"
+                onClick={onCycleHero}
+                className="rounded-lg border-2 border-[#0e0804] bg-[#362314] px-2 py-1 text-[10px] font-black text-amber-300 cursor-pointer"
+              >
+                Volgende
+              </button>
+            )}
+            {!isLoggedIn && onSignIn && (
+              <button
+                type="button"
+                onClick={() => void onSignIn()}
+                className="inline-flex items-center gap-1 rounded-lg border-2 border-[#0e0804] bg-orange-600 px-2 py-1 text-[10px] font-black text-white cursor-pointer"
+              >
+                <Shirt size={12} /> Hoodie login
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Bottom Dock: HELDEN & CLUB right above the Event Slot + SPELEN */}
+        <footer
+          className="pointer-events-auto flex flex-col gap-2 border-t-2 border-[#0e0804] bg-[#1a110a]/96 px-3 pt-2.5 pb-3"
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        >
+          {/* Helden & Club prominent tiles right above game mode & play */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onOpenHeroes}
+              className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#8b2c04] bg-gradient-to-b from-[#fb923c] to-[#ea580c] py-2 text-xs font-black uppercase text-white shadow cursor-pointer"
+            >
+              <Sparkles size={15} strokeWidth={2.5} />
+              <span>Helden ({unlockedHeroesCount}/{HEROES.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenClubs}
+              className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#04523b] bg-gradient-to-b from-[#34d399] to-[#059669] py-2 text-xs font-black uppercase text-white shadow cursor-pointer"
+            >
+              <Users size={15} strokeWidth={2.5} />
+              <span className="truncate">{activeClub ? `Club [${activeClub.tag}]` : 'Club'}</span>
+            </button>
+          </div>
+
+          {eventDrawerOpen && (
+            <div className="grid grid-cols-2 gap-1.5 pb-0.5">
+              {modes.map((m) => {
+                const st = MODE_STYLE[m.id];
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleModeClick(m.id)}
+                    className={`relative flex items-center gap-2 rounded-xl border-2 px-2.5 py-2 text-left cursor-pointer ${
+                      selectedGameMode === m.id
+                        ? `${st.band} border-[#0e0804] text-white`
+                        : 'border-[#0e0804] bg-[#261910] text-amber-100'
+                    }`}
+                  >
+                    <span>{m.icon}</span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-black uppercase leading-tight truncate">
+                        {m.label}
+                      </div>
+                      <div className="text-[9px] font-bold opacity-85 truncate">{m.sub}</div>
                     </div>
                   </button>
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Mode row + Map + Play */}
-        <div className="flex items-center gap-1.5">
-          {modes.map((m) => (
+          {biomeListOpen && !eventDrawerOpen && renderMapList(true)}
+
+          {selectedGameMode === 'showdown' && (
             <button
-              key={m.id}
               type="button"
-              onClick={() => handleModeClick(m.id)}
-              className={`relative flex-1 flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[10px] font-black cursor-pointer ${
-                selectedGameMode === m.id
-                  ? 'border-orange-400 bg-orange-500/25 text-white'
-                  : 'border-white/10 bg-[#261910] text-amber-100/80'
-              }`}
+              onClick={onOpenFriends}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-gradient-to-b from-sky-400 to-sky-600 py-1.5 text-[11px] font-black uppercase text-white cursor-pointer"
             >
-              <span className={m.accent}>{m.icon}</span>
-              <span className="truncate">{m.label}</span>
-              {m.badge && (
-                <span className="absolute -top-1.5 -right-1 rounded-full bg-orange-500 px-1.5 text-[9px] font-black text-white">
-                  {m.badge}
-                </span>
-              )}
+              <UserPlus size={14} /> Daag vriend uit (1v1)
             </button>
-          ))}
-        </div>
+          )}
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setBiomeListOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/25 bg-[#261910] px-3 py-2.5 text-xs font-black text-amber-200 cursor-pointer shrink-0"
-          >
-            <MapPin size={14} />
-            <span className="max-w-[82px] truncate">{selectedMap.name}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onStart}
-            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-[#E8711A] via-[#C44D12] to-[#7A320E] px-4 py-2.5 text-sm font-black text-white shadow-lg cursor-pointer"
-          >
-            <Play size={16} fill="currentColor" />
-            {playLabel}
-          </button>
-        </div>
-
-        {/* Compact hub buttons grid */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {navItems.map((item) => (
+          {/* Event Slot + Giant SPELEN Button */}
+          <div className="flex items-stretch gap-2">
             <button
-              key={item.label}
               type="button"
-              onClick={item.onClick}
-              className="relative flex flex-col items-center justify-center gap-0.5 rounded-xl border border-white/10 bg-[#261910] py-1.5 text-[10px] font-extrabold text-amber-50 cursor-pointer"
+              onClick={() => {
+                setBiomeListOpen(false);
+                setEventDrawerOpen((v) => !v);
+              }}
+              className="flex flex-1 min-w-0 items-center gap-2 overflow-hidden rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#2a1c12] px-2.5 py-2 text-left cursor-pointer"
             >
-              <span className={item.accent}>{item.icon}</span>
-              <span className="truncate max-w-full px-1">{item.label}</span>
-              {item.badgeCount && (
-                <span className="absolute top-0.5 right-1 rounded-full bg-orange-500 px-1 text-[9px] font-black text-white">
-                  {item.badgeCount}
-                </span>
-              )}
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#0e0804] ${activeModeStyle.iconBg} ${activeModeStyle.text}`}
+              >
+                {activeModeObj.icon}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[11px] font-black uppercase text-white leading-tight">
+                  {activeModeObj.label}
+                </div>
+                <div className="truncate text-[10px] font-bold text-amber-200/80">
+                  {selectedMap.name} · Lvl {currentLockedLevel}
+                </div>
+              </div>
+              <ChevronUp
+                size={14}
+                className={`text-amber-300 shrink-0 transition-transform ${
+                  eventDrawerOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
-          ))}
-          <button
-            type="button"
-            onClick={onInstallApp}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-amber-400/35 bg-amber-500/15 py-1.5 text-[10px] font-extrabold text-amber-200 cursor-pointer"
-          >
-            <Download size={16} />
-            <span>App</span>
-          </button>
-        </div>
-        {installTip && (
-          <div className="rounded-lg border border-amber-300/25 bg-[#140d08] px-2.5 py-1 text-[10px] text-amber-100/85 text-center">
-            {installTip}
+
+            <button
+              type="button"
+              onClick={selectedGameMode === 'showdown' ? onPlayVsBot : onStart}
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#1f0c03] border-b-[5px] border-b-[#421906] bg-gradient-to-b from-[#F48422] via-[#C94F12] to-[#7A320E] px-5 py-2.5 text-base font-black uppercase tracking-wide text-white shadow-lg cursor-pointer whitespace-nowrap"
+            >
+              {selectedGameMode === 'showdown' ? <Bot size={18} /> : <Play size={18} fill="currentColor" />}
+              {playLabel}
+            </button>
           </div>
-        )}
-      </footer>
+
+          {/* Clean 5-tile bottom bar: Vrienden, Ranglijst, Nieuws, Beoordelen, App */}
+          <div className="grid grid-cols-5 gap-1.5">
+            {rightRailTiles.map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={tile.onClick}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-[#0e0804] border-b-[3px] ${tile.tileBg} ${tile.borderBottom} py-1.5 text-white cursor-pointer`}
+              >
+                <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">{tile.icon}</span>
+                <span className="truncate max-w-full px-0.5 text-[8.5px] font-black uppercase drop-shadow-[0_1px_0_rgba(0,0,0,0.55)]">
+                  {tile.label}
+                </span>
+                {tile.badgeCount && (
+                  <span className="absolute -top-1 -right-1 rounded-full border border-[#0e0804] bg-red-500 px-1 text-[9px] font-black text-white">
+                    {tile.badgeCount}
+                  </span>
+                )}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onInstallApp}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#332216] py-1.5 text-amber-300 cursor-pointer"
+            >
+              <Download size={16} />
+              <span className="text-[8.5px] font-black uppercase">App</span>
+            </button>
+          </div>
+
+          {installTip && (
+            <div className="rounded-lg border border-amber-300/25 bg-[#140d08] px-2.5 py-1 text-[10px] text-amber-100/85 text-center">
+              {installTip}
+            </div>
+          )}
+        </footer>
+      </div>
     </div>
   );
 };

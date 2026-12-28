@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { getCurrentSeasonTheme } from '../game/season';
 import { HeroId, MapId, OutfitId } from '../game/types';
 
 export type HeroEmote = 'idle' | 'wave' | 'dance' | 'attack' | 'cheer';
@@ -379,19 +380,52 @@ function createFurTexture(baseHex: number, stripeHex: number, heroId: HeroId): T
         ctx.stroke();
       }
     }
+  } else if (heroId === 'eclipse_panther') {
+    ctx.globalAlpha = 0.34;
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2.6;
+    for (let i = 0; i < 6; i++) {
+      const y = 32 + i * 34;
+      ctx.beginPath();
+      ctx.moveTo(20, y);
+      ctx.quadraticCurveTo(128, y + (i % 2 === 0 ? -14 : 14), 236, y);
+      ctx.stroke();
+    }
+  } else if (heroId === 'crystal_lynx') {
+    ctx.globalAlpha = 0.36;
+    ctx.fillStyle = '#e0f2fe';
+    for (let i = 0; i < 24; i++) {
+      ctx.beginPath();
+      ctx.arc(16 + Math.random() * 224, 16 + Math.random() * 224, 3 + Math.random() * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (heroId === 'panda' || heroId === 'polar_bear') {
+    // Clean iconic solid fur base with very subtle tonal shading
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = darkHex;
+    ctx.fillRect(0, 175, 256, 81);
+  } else if (heroId === 'meerkat') {
+    // Authentic meerkat subtle dark dorsal saddle bands
+    ctx.globalAlpha = 0.36;
+    ctx.fillStyle = darkHex;
+    for (let y = 52; y < 228; y += 26) {
+      ctx.beginPath();
+      ctx.ellipse(128, y, 118, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // Soft organic dorsal bands
-    ctx.globalAlpha = 0.26;
+    ctx.globalAlpha = 0.24;
     ctx.fillStyle = darkHex;
     for (let y = 28; y < 235; y += 38) {
       ctx.beginPath();
-      ctx.ellipse(128, y, 124, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(128, y, 124, 9, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   // Fine directional fur / micro-grain strokes
-  ctx.globalAlpha = 0.18;
+  ctx.globalAlpha = 0.17;
   for (let i = 0; i < 3200; i++) {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
@@ -697,29 +731,94 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
     innerShadow.position.y = 0.004;
     stageGroup.add(innerShadow);
 
-    // Floating ambient motes
-    const moteCount = isSoftwareGl ? 14 : 30;
+    // Dynamic seasonal theme (e.g. Kerst, Oud & Nieuw, Winter, Lente, Zomer, Herfst)
+    const season = getCurrentSeasonTheme();
+
+    // Floating / falling seasonal motes (snowflakes in Kerst/Winter!)
+    const isFallingSnow = season.particleKind === 'snow';
+    const moteCount = isSoftwareGl ? 18 : isFallingSnow ? 52 : 34;
     const motePos = new Float32Array(moteCount * 3);
     const moteSeeds = new Float32Array(moteCount);
     for (let i = 0; i < moteCount; i++) {
       const a = (i / moteCount) * Math.PI * 2;
-      const r = 1.15 + Math.random() * 0.95;
+      const r = isFallingSnow ? 0.5 + Math.random() * 2.2 : 1.15 + Math.random() * 0.95;
       motePos[i * 3] = Math.cos(a) * r;
-      motePos[i * 3 + 1] = 0.2 + Math.random() * 2.5;
+      motePos[i * 3 + 1] = isFallingSnow ? Math.random() * 3.4 : 0.2 + Math.random() * 2.5;
       motePos[i * 3 + 2] = Math.sin(a) * r;
       moteSeeds[i] = Math.random() * Math.PI * 2;
     }
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
     const moteMat = new THREE.PointsMaterial({
-      color: 0xffe099,
-      size: 0.065,
+      color: season.moteColorHex,
+      size: isFallingSnow ? 0.085 : 0.065,
       transparent: true,
-      opacity: 0.72,
+      opacity: isFallingSnow ? 0.85 : 0.72,
       depthWrite: false,
     });
     const motes = new THREE.Points(moteGeo, moteMat);
     stageGroup.add(motes);
+
+    // Festive seasonal lights ring around pedestal rim (Kerst / Oud & Nieuw / Halloween)
+    const seasonBulbs: Array<{ mat: THREE.MeshBasicMaterial; phase: number }> = [];
+    if (season.hasLights && season.lightColors.length > 0) {
+      const bulbCount = isSoftwareGl ? 10 : 14;
+      const bulbGeo = new THREE.SphereGeometry(0.048, 8, 8);
+      for (let i = 0; i < bulbCount; i++) {
+        const a = (i / bulbCount) * Math.PI * 2;
+        const colHex = season.lightColors[i % season.lightColors.length];
+        const bMat = new THREE.MeshBasicMaterial({ color: colHex });
+        const bulb = new THREE.Mesh(bulbGeo, bMat);
+        bulb.position.set(Math.cos(a) * 1.48, 0.025, Math.sin(a) * 1.48);
+        stageGroup.add(bulb);
+        seasonBulbs.push({ mat: bMat, phase: i * 0.7 });
+      }
+    }
+
+    // Two miniature decorated pine trees flanking the pedestal during Kerst
+    if (season.hasTrees && !isSoftwareGl) {
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+      const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e5c34, roughness: 0.78 });
+      const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
+      const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+      const ornamentColors = [0xef4444, 0xfde047, 0x38bdf8];
+
+      const makeMiniTree = (tx: number, tz: number, scale: number) => {
+        const tg = new THREE.Group();
+        tg.position.set(tx, -0.02, tz);
+        tg.scale.setScalar(scale);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.22, 8), trunkMat);
+        trunk.position.y = 0.11;
+        tg.add(trunk);
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.42, 10), pineMat);
+        c1.position.y = 0.38;
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.38, 10), pineMat);
+        c2.position.y = 0.62;
+        const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.32, 10), pineMat);
+        c3.position.y = 0.84;
+        tg.add(c1, c2, c3);
+        const snowTip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.14, 8), snowCapMat);
+        snowTip.position.y = 0.94;
+        tg.add(snowTip);
+        const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), starMat);
+        star.position.y = 1.05;
+        tg.add(star);
+        for (let oi = 0; oi < 6; oi++) {
+          const oa = (oi / 6) * Math.PI * 2 + 0.3;
+          const tierR = oi < 3 ? 0.23 : 0.16;
+          const tierY = oi < 3 ? 0.36 : 0.62;
+          const orn = new THREE.Mesh(
+            new THREE.SphereGeometry(0.036, 8, 8),
+            new THREE.MeshBasicMaterial({ color: ornamentColors[oi % ornamentColors.length] })
+          );
+          orn.position.set(Math.cos(oa) * tierR, tierY, Math.sin(oa) * tierR);
+          tg.add(orn);
+        }
+        stageGroup.add(tg);
+      };
+      makeMiniTree(-1.38, -0.78, 0.92);
+      makeMiniTree(1.42, -0.72, 0.78);
+    }
 
     // Slash arc mesh (visible during 'attack' emote)
     const slashGeo = new THREE.TorusGeometry(0.95, 0.06, 8, 28, Math.PI * 0.85);
@@ -757,6 +856,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       rightString?: THREE.Group;
       cape?: THREE.Mesh;
       auraRing?: THREE.Mesh;
+      crystalCrown?: THREE.Group;
     }
 
     let rig: RigRefs | null = null;
@@ -771,9 +871,9 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       pedestalMat.map = pTex;
       pedestalMat.needsUpdate = true;
       pedestalSideMat.color.setHex(theme.rim);
-      glowRingMat.color.setHex(theme.glow);
-      moteMat.color.setHex(theme.particle);
-      rim.color.setHex(theme.glow);
+      glowRingMat.color.setHex(season.hasLights ? season.ringGlowHex : theme.glow);
+      moteMat.color.setHex(season.moteColorHex);
+      rim.color.setHex(season.hasLights ? season.ringGlowHex : theme.glow);
       bounce.color.setHex(theme.particle);
     };
 
@@ -785,8 +885,32 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       }
 
       const pal = HERO_PALETTES[hId] ?? HERO_PALETTES.meerkat;
-      const isHoodie = oId === 'grey_hoodie' || oId === 'cyber_hoodie' || oId === 'street_hoodie';
+      const isDefaultHoodie = oId === 'default';
+      const isHoodie =
+        isDefaultHoodie || oId === 'grey_hoodie' || oId === 'cyber_hoodie' || oId === 'street_hoodie';
       const isCyberHoodie = oId === 'cyber_hoodie';
+      const isStreetHoodie = oId === 'street_hoodie';
+
+      // Tasteful signature hoodie colorway per hero when wearing default hoodie
+      const DEFAULT_HOODIE_3D: Record<
+        HeroId,
+        { body: number; accent: number; pant: number; seam: number; sheen: number }
+      > = {
+        meerkat: { body: 0xb35c2e, accent: 0xfad278, pant: 0x3b2c23, seam: 0x803d1a, sheen: 0xffd9a3 },
+        jaguar: { body: 0x216b45, accent: 0xf5c445, pant: 0x1c2b23, seam: 0x13452c, sheen: 0x8be0b0 },
+        fennec: { body: 0xc96932, accent: 0xfee090, pant: 0x363038, seam: 0x8c441c, sheen: 0xffdbb0 },
+        polar_bear: { body: 0x2d6ea8, accent: 0x99ebff, pant: 0x1e2c42, seam: 0x1b4870, sheen: 0xb8e8ff },
+        eagle: { body: 0x28436e, accent: 0xf5be49, pant: 0x1c2330, seam: 0x192a47, sheen: 0x9dbcf0 },
+        crocodile: { body: 0x2c665b, accent: 0xb5e65e, pant: 0x1e2d28, seam: 0x1a423b, sheen: 0x8ad9c5 },
+        komodo: { body: 0x8f2828, accent: 0xff9238, pant: 0x292424, seam: 0x5c1616, sheen: 0xffa88a },
+        sea_turtle: { body: 0x197a8c, accent: 0xffb36b, pant: 0x162b38, seam: 0x0f505c, sheen: 0x80e5f2 },
+        panda: { body: 0x3b7a4a, accent: 0xf7edd2, pant: 0x23292d, seam: 0x265231, sheen: 0xa6e0b3 },
+        night_wolf: { body: 0x383e82, accent: 0xb8c7ff, pant: 0x1b1d30, seam: 0x222654, sheen: 0xaab4ff },
+        crystal_lynx: { body: 0x235fa3, accent: 0x7ef2ff, pant: 0x1a2645, seam: 0x143b69, sheen: 0xa1e8ff },
+        sky_griffin: { body: 0x2563c2, accent: 0xffd24d, pant: 0x1c2842, seam: 0x164082, sheen: 0x9cc7ff },
+        eclipse_panther: { body: 0x5c2b8f, accent: 0xf472b6, pant: 0x1e162e, seam: 0x3b1a5e, sheen: 0xd8a8ff },
+      };
+      const defHud = DEFAULT_HOODIE_3D[hId] ?? DEFAULT_HOODIE_3D.meerkat;
       const isGolden = oId === 'golden_fur';
       const isShadow = oId === 'shadow_aura' || oId === 'eclipse_cloak';
       const isNeon = oId === 'neon_glow' || oId === 'sky_armor';
@@ -795,8 +919,8 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       const isStarKing = oId === 'star_king';
       const isLava = oId === 'lava_king' || oId === 'volcano_armor' || oId === 'magma_scales';
 
-      const furColor = isGolden ? 0xf2bf3b : isStarKing ? 0x1f254f : oId === 'street_hoodie' ? 0xd99b66 : oId === 'frost_viking' ? 0x8bb8d9 : oId === 'reef_pirate' ? 0x2c6e8a : oId === 'sky_armor' ? 0x9bb7d9 : oId === 'bamboo_monk' ? 0xc29c52 : oId === 'jungle_crown' ? 0x3b6e3c : isShadow ? 0x241936 : isEmerald ? 0x289e6b : isLava ? 0x2b1d1c : pal.fur;
-      const bellyColor = isGolden ? 0xffe99a : isStarKing ? 0x7c8cf8 : oId === 'street_hoodie' ? 0xf2c99e : oId === 'frost_viking' ? 0xdcebf7 : oId === 'reef_pirate' ? 0x7dc4cf : oId === 'sky_armor' ? 0xe0f2fe : oId === 'bamboo_monk' ? 0xefdc9e : oId === 'jungle_crown' ? 0xa3d977 : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
+      const furColor = isGolden ? 0xf2bf3b : isStarKing ? 0x1f254f : oId === 'frost_viking' ? 0x8bb8d9 : oId === 'reef_pirate' ? 0x2c6e8a : oId === 'sky_armor' ? 0x9bb7d9 : oId === 'bamboo_monk' ? 0xc29c52 : oId === 'jungle_crown' ? 0x3b6e3c : isShadow ? 0x241936 : isEmerald ? 0x289e6b : isLava ? 0x2b1d1c : pal.fur;
+      const bellyColor = isGolden ? 0xffe99a : isStarKing ? 0x7c8cf8 : oId === 'frost_viking' ? 0xdcebf7 : oId === 'reef_pirate' ? 0x7dc4cf : oId === 'sky_armor' ? 0xe0f2fe : oId === 'bamboo_monk' ? 0xefdc9e : oId === 'jungle_crown' ? 0xa3d977 : isShadow ? 0x452d6b : isEmerald ? 0x9cf2c8 : isLava ? 0x4a2920 : pal.belly;
       const darkColor = isGolden ? 0xa37112 : isStarKing ? 0x0d1029 : oId === 'frost_viking' ? 0x274059 : oId === 'reef_pirate' ? 0x143342 : oId === 'sky_armor' ? 0x355070 : oId === 'bamboo_monk' ? 0x5c441c : oId === 'jungle_crown' ? 0x1c3d1e : isShadow ? 0x10081c : isEmerald ? 0x104d34 : pal.dark;
 
       const surfKind: 'fur' | 'scales' | 'feathers' =
@@ -882,16 +1006,101 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       // Legs + paws (or athletic sneakers when wearing a hoodie!) standing squarely on y=0
       const shoeSoleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.62 });
       const shoeAccentMat = new THREE.MeshStandardMaterial({
-        color: isCyberHoodie ? 0x22d3ee : 0xff6b1a,
-        roughness: isCyberHoodie ? 0.3 : 0.56,
+        color: isCyberHoodie ? 0x22d3ee : isDefaultHoodie ? defHud.accent : 0xff6b1a,
+        roughness: isCyberHoodie ? 0.3 : 0.5,
         emissive: isCyberHoodie ? 0x0891b2 : 0x000000,
         emissiveIntensity: isCyberHoodie ? 0.5 : 0,
       });
       const hoodiePantMat = new THREE.MeshPhysicalMaterial({
-        color: isCyberHoodie ? 0x334155 : 0x475569,
+        color: isCyberHoodie ? 0x334155 : isDefaultHoodie ? defHud.pant : 0x475569,
         roughness: 0.88,
         sheen: 0.45,
-        sheenColor: new THREE.Color(0x94a3b8),
+        sheenColor: new THREE.Color(isDefaultHoodie ? defHud.sheen : 0x94a3b8),
+      });
+
+      // Tailored Wachterspak clothing palette so NO hero is ever bare/naked
+      const tunicColor =
+        oId === 'safari'
+          ? 0x6e7342
+          : oId === 'ninja'
+          ? 0x262c36
+          : oId === 'swamp_cloak'
+          ? 0x355733
+          : oId === 'red_cape'
+          ? 0x6b2f24
+          : oId === 'royal'
+          ? 0x4f2c73
+          : oId === 'pirate' || oId === 'reef_pirate'
+          ? 0x22384f
+          : oId === 'arctic_coat' || oId === 'frost_viking'
+          ? 0x356b99
+          : oId === 'golden_fur' || oId === 'bamboo_monk'
+          ? 0x8f691b
+          : oId === 'shadow_aura' || oId === 'eclipse_cloak'
+          ? 0x2d1d45
+          : oId === 'neon_glow'
+          ? 0x163947
+          : oId === 'emerald_spirit' || oId === 'jungle_crown'
+          ? 0x1f6640
+          : oId === 'cloud_robe' || oId === 'sky_armor'
+          ? 0x3b6ea5
+          : oId === 'star_king'
+          ? 0x252659
+          : oId === 'magma_scales' || oId === 'volcano_armor' || isLava
+          ? 0x33201d
+          : 0x5d4c37; // Classic warm olive-brown Dierenwacht ranger tunic
+
+      const shortsColor =
+        oId === 'ninja' || oId === 'shadow_aura' || oId === 'eclipse_cloak'
+          ? 0x1d1a26
+          : oId === 'royal' || oId === 'star_king'
+          ? 0x2b1e40
+          : oId === 'neon_glow' || oId === 'cloud_robe' || oId === 'sky_armor'
+          ? 0x1e3547
+          : oId === 'arctic_coat' || oId === 'frost_viking'
+          ? 0x274059
+          : oId === 'emerald_spirit' || oId === 'jungle_crown'
+          ? 0x1b3b28
+          : 0x3c2e22;
+
+      const tunicTrimColor =
+        oId === 'golden_fur' || oId === 'royal' || oId === 'star_king' || oId === 'sky_armor' || oId === 'bamboo_monk'
+          ? 0xf5c451
+          : oId === 'neon_glow' || oId === 'reef_pirate'
+          ? 0x38e4ff
+          : oId === 'emerald_spirit' || oId === 'jungle_crown'
+          ? 0x6ee7a0
+          : oId === 'shadow_aura' || oId === 'eclipse_cloak'
+          ? 0xc084fc
+          : oId === 'red_cape' || oId === 'pirate'
+          ? 0xe0523c
+          : oId === 'volcano_armor' || oId === 'magma_scales' || isLava
+          ? 0xff7a24
+          : 0xd99b52;
+
+      const rangerTunicMat = new THREE.MeshPhysicalMaterial({
+        color: tunicColor,
+        roughness: 0.82,
+        metalness: 0.04,
+        sheen: 0.42,
+        sheenRoughness: 0.72,
+        sheenColor: new THREE.Color(tunicTrimColor),
+      });
+      const rangerShortsMat = new THREE.MeshPhysicalMaterial({
+        color: shortsColor,
+        roughness: 0.88,
+        sheen: 0.35,
+        sheenColor: new THREE.Color(0x9b8772),
+      });
+      const rangerBeltMat = new THREE.MeshStandardMaterial({
+        color: 0x3a2110,
+        roughness: 0.62,
+        metalness: 0.08,
+      });
+      const rangerTrimMat = new THREE.MeshStandardMaterial({
+        color: tunicTrimColor,
+        roughness: 0.42,
+        metalness: 0.32,
       });
 
       const makeLeg = (side: number) => {
@@ -934,7 +1143,24 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
           stripe.rotation.x = 0.45;
           g.add(stripe);
         } else {
-          // Sculpted animal ankle & cushioned paw with 3 curved claws
+          // Tailored ranger shorts cuff covering upper leg (never bare!)
+          const shortLeg = makeMesh(new THREE.CylinderGeometry(0.112, 0.106, 0.22, 18), rangerShortsMat);
+          shortLeg.position.set(0, -0.02, 0);
+          g.add(shortLeg);
+          const shortHem = makeMesh(new THREE.TorusGeometry(0.102, 0.016, 8, 18), rangerTrimMat, false);
+          shortHem.rotation.x = Math.PI / 2;
+          shortHem.position.set(0, -0.125, 0);
+          g.add(shortHem);
+
+          // Rugged leather explorer ankle boot wrap + sculpted animal paw & claws peeking out
+          const bootWrap = makeMesh(new THREE.CylinderGeometry(0.082, 0.09, 0.12, 16), rangerBeltMat);
+          bootWrap.position.set(0, -0.265, 0.008);
+          g.add(bootWrap);
+          const bootRim = makeMesh(new THREE.TorusGeometry(0.084, 0.013, 8, 16), rangerTrimMat, false);
+          bootRim.rotation.x = Math.PI / 2;
+          bootRim.position.set(0, -0.205, 0.008);
+          g.add(bootRim);
+
           const foot = makeMesh(new THREE.SphereGeometry(0.115, 16, 12), darkMat);
           foot.scale.set(0.92, 0.56, 1.48);
           foot.position.set(0, -0.365, 0.09);
@@ -970,19 +1196,33 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         map: fleeceTex,
         bumpMap: fleeceBump,
         bumpScale: 0.026,
-        color: isCyberHoodie ? 0x5c6674 : 0x8f96a0,
-        roughness: isCyberHoodie ? 0.58 : 0.92,
+        color: isCyberHoodie
+          ? 0x4e5866
+          : isStreetHoodie
+          ? 0x5a5f69
+          : isDefaultHoodie
+          ? defHud.body
+          : 0x8f96a0,
+        roughness: isCyberHoodie ? 0.56 : 0.88,
         metalness: isCyberHoodie ? 0.24 : 0.02,
-        sheen: 0.62,
-        sheenRoughness: 0.7,
-        sheenColor: new THREE.Color(0xdbe4ee),
+        sheen: 0.65,
+        sheenRoughness: 0.65,
+        sheenColor: new THREE.Color(
+          isStreetHoodie ? 0xffc799 : isDefaultHoodie ? defHud.sheen : 0xdbe4ee
+        ),
       });
       const orangeAccentMat = new THREE.MeshStandardMaterial({
-        color: isCyberHoodie ? 0x22d3ee : 0xff6b1a,
-        roughness: isCyberHoodie ? 0.28 : 0.56,
-        metalness: isCyberHoodie ? 0.28 : 0.06,
-        emissive: isCyberHoodie ? 0x0891b2 : 0x000000,
-        emissiveIntensity: isCyberHoodie ? 0.65 : 0,
+        color: isCyberHoodie
+          ? 0x22d3ee
+          : isStreetHoodie
+          ? 0xff8a1e
+          : isDefaultHoodie
+          ? defHud.accent
+          : 0xff6b1a,
+        roughness: isCyberHoodie ? 0.26 : 0.48,
+        metalness: isCyberHoodie ? 0.3 : 0.08,
+        emissive: isCyberHoodie ? 0x0891b2 : isStreetHoodie ? 0x9a3412 : 0x000000,
+        emissiveIntensity: isCyberHoodie ? 0.65 : isStreetHoodie ? 0.18 : 0,
       });
       const metalMat = new THREE.MeshStandardMaterial({
         color: 0xe2e8f0,
@@ -990,7 +1230,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         metalness: 0.88,
       });
       const pocketSeamMat = new THREE.MeshStandardMaterial({
-        color: isCyberHoodie ? 0x3f4754 : 0x6b7280,
+        color: isCyberHoodie ? 0x3f4754 : isDefaultHoodie ? defHud.seam : 0x6b7280,
         roughness: 0.95,
       });
 
@@ -1061,14 +1301,65 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         torso.add(emblemCore);
 
         // Soft folded collar cowl framing the neck warmly
-        const collar = makeMesh(new THREE.TorusGeometry(0.255, 0.085, 14, 28), hoodieMat);
+        const collar = makeMesh(new THREE.TorusGeometry(0.255, 0.082, 14, 28), hoodieMat);
         collar.rotation.x = Math.PI / 2 - 0.16;
         collar.position.set(0, 0.435, -0.02);
         torso.add(collar);
-        const innerCollar = makeMesh(new THREE.TorusGeometry(0.228, 0.036, 10, 24), orangeAccentMat);
+        const innerCollar = makeMesh(new THREE.TorusGeometry(0.228, 0.034, 10, 24), orangeAccentMat);
         innerCollar.rotation.x = Math.PI / 2 - 0.16;
         innerCollar.position.set(0, 0.46, -0.01);
         torso.add(innerCollar);
+
+        // Tailored rear tail-exit cuff so every hero's slimmer tail emerges cleanly!
+        if (!pal.isBird) {
+          const tailSlot = makeMesh(new THREE.TorusGeometry(0.064, 0.016, 8, 16), orangeAccentMat, false);
+          tailSlot.position.set(0, -0.35, -0.225);
+          tailSlot.rotation.x = 0.28;
+          torso.add(tailSlot);
+        }
+
+        // Sea turtle carapace sits cleanly ON TOP of hoodie back with stitched shell border!
+        if (pal.hasShell) {
+          const shellMat = new THREE.MeshPhysicalMaterial({
+            color: 0x2f5e42,
+            roughness: 0.32,
+            metalness: 0.16,
+            clearcoat: 0.78,
+            clearcoatRoughness: 0.18,
+          });
+          const shell = makeMesh(new THREE.SphereGeometry(0.36, 22, 16), shellMat);
+          shell.scale.set(0.84, 0.96, 0.48);
+          shell.position.set(0, 0.05, -0.24);
+          torso.add(shell);
+          const scuteMat = new THREE.MeshStandardMaterial({ color: 0x86c9a8, roughness: 0.38 });
+          const scuteRing = makeMesh(new THREE.TorusGeometry(0.175, 0.022, 8, 6), scuteMat);
+          scuteRing.position.set(0, 0.05, -0.415);
+          torso.add(scuteRing);
+          const scuteRim = makeMesh(new THREE.TorusGeometry(0.295, 0.024, 8, 24), orangeAccentMat);
+          scuteRim.scale.set(0.94, 1.04, 0.56);
+          scuteRim.position.set(0, 0.05, -0.28);
+          torso.add(scuteRim);
+        }
+
+        // Bird wing-slot trim cuffs so eagle & sky_griffin wings emerge naturally through hoodie back
+        if (pal.isBird) {
+          for (const ws of [-1, 1]) {
+            const wingSlot = makeMesh(new THREE.TorusGeometry(0.105, 0.018, 8, 16), orangeAccentMat, false);
+            wingSlot.position.set(ws * 0.185, 0.21, -0.24);
+            wingSlot.rotation.y = ws * 0.45;
+            torso.add(wingSlot);
+          }
+        }
+
+        // Reptile dorsal scutes peeking cleanly down lower back below the hoodie collar
+        if (pal.isReptile) {
+          for (let i = 0; i < 4; i++) {
+            const ridge = makeMesh(new THREE.ConeGeometry(0.038, 0.11, 5), darkMat);
+            ridge.position.set(0, 0.16 - i * 0.145, -0.245);
+            ridge.rotation.x = -Math.PI * 0.44;
+            torso.add(ridge);
+          }
+        }
       } else {
         // Slim sculpted athletic animal torso using LatheGeometry
         const torsoPts = [
@@ -1098,12 +1389,35 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         belly.position.set(0, -0.01, 0.125);
         torso.add(belly);
 
-        // Sculpted fluffy chest ruff tufts on mammals
-        if (!pal.isBird && !pal.isReptile && !pal.hasShell) {
+        // Sculpted fluffy chest ruff / panda saddle / wolf mane
+        if (hId === 'panda') {
+          // Iconic panda dark shoulder saddle
+          const saddle = makeMesh(new THREE.CylinderGeometry(0.252, 0.28, 0.22, 22), darkMat);
+          saddle.scale.set(1.02, 1, 0.88);
+          saddle.position.set(0, 0.28, -0.01);
+          torso.add(saddle);
+        } else if (hId === 'night_wolf' || hId === 'crystal_lynx') {
+          // Thick layered lupine/lynx neck ruff
+          for (let ri = 0; ri < 7; ri++) {
+            const ra = (ri / 7) * Math.PI * 2;
+            const rTuft = makeMesh(new THREE.ConeGeometry(0.082, 0.2, 6), ri % 2 === 0 ? bellyMat : furMat);
+            rTuft.position.set(Math.sin(ra) * 0.21, 0.37, Math.cos(ra) * 0.18);
+            rTuft.rotation.x = Math.PI + Math.cos(ra) * 0.52;
+            rTuft.rotation.z = -Math.sin(ra) * 0.52;
+            torso.add(rTuft);
+          }
+        } else if (hId === 'eclipse_panther') {
+          const runeMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+          for (const rs of [-1, 1]) {
+            const gem = makeMesh(new THREE.OctahedronGeometry(0.042, 0), runeMat, false);
+            gem.position.set(rs * 0.145, 0.2, 0.2);
+            torso.add(gem);
+          }
+        } else if (!pal.isBird && !pal.isReptile && !pal.hasShell) {
           for (const rf of [-1, 0, 1]) {
-            const tuft = makeMesh(new THREE.SphereGeometry(rf === 0 ? 0.132 : 0.098, 14, 12), bellyMat);
-            tuft.scale.set(1.02, 0.82, 0.5);
-            tuft.position.set(rf * 0.088, 0.27 - Math.abs(rf) * 0.03, 0.175 - Math.abs(rf) * 0.018);
+            const tuft = makeMesh(new THREE.SphereGeometry(rf === 0 ? 0.128 : 0.092, 14, 12), bellyMat);
+            tuft.scale.set(1.02, 0.82, 0.48);
+            tuft.position.set(rf * 0.084, 0.27 - Math.abs(rf) * 0.03, 0.172 - Math.abs(rf) * 0.018);
             torso.add(tuft);
           }
         }
@@ -1112,7 +1426,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         if (pal.isReptile) {
           for (let i = 0; i < 5; i++) {
             const ridge = makeMesh(new THREE.ConeGeometry(0.046, 0.125, 5), darkMat);
-            ridge.position.set(0, 0.28 - i * 0.145, -0.205);
+            ridge.position.set(0, 0.28 - i * 0.145, -0.242);
             ridge.rotation.x = -Math.PI * 0.42;
             torso.add(ridge);
           }
@@ -1141,13 +1455,53 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
           torso.add(scuteRim);
         }
 
-        // Non-hoodie outfit body layers
-        if (oId === 'safari') {
-          const vestMat = new THREE.MeshPhysicalMaterial({ color: 0x6e7342, roughness: 0.85, sheen: 0.3 });
-          const vest = makeMesh(new THREE.CylinderGeometry(0.27, 0.26, 0.58, 24), vestMat);
-          vest.scale.set(1.0, 1, 0.85);
-          torso.add(vest);
-        } else if (oId === 'arctic_coat') {
+        // Non-hoodie outfit body layers — ALWAYS dressed in tailored Wachterspak (never naked!)
+        const tunicPts = [
+          new THREE.Vector2(0.001, -0.41),
+          new THREE.Vector2(0.245, -0.4),
+          new THREE.Vector2(0.285, -0.22),
+          new THREE.Vector2(0.295, 0.04),
+          new THREE.Vector2(0.282, 0.28),
+          new THREE.Vector2(0.245, 0.39),
+          new THREE.Vector2(0.001, 0.4),
+        ];
+        if (oId !== 'arctic_coat' && oId !== 'samurai' && !isLava) {
+          const baseTunic = makeMesh(new THREE.LatheGeometry(tunicPts, 24), rangerTunicMat);
+          baseTunic.scale.set(0.99, 0.99, 0.85);
+          torso.add(baseTunic);
+
+          // Woven collar trim framing neck neatly
+          const collarRing = makeMesh(new THREE.TorusGeometry(0.21, 0.034, 10, 24), rangerTrimMat, false);
+          collarRing.rotation.x = Math.PI / 2;
+          collarRing.scale.set(1.04, 0.88, 1);
+          collarRing.position.set(0, 0.355, 0.01);
+          torso.add(collarRing);
+
+          // Stitched leather shorts waistband + belt + brass buckle
+          const shortsBand = makeMesh(new THREE.CylinderGeometry(0.278, 0.262, 0.16, 24), rangerShortsMat);
+          shortsBand.scale.set(1.0, 1, 0.85);
+          shortsBand.position.set(0, -0.34, 0);
+          torso.add(shortsBand);
+
+          const belt = makeMesh(new THREE.TorusGeometry(0.262, 0.028, 10, 24), rangerBeltMat, false);
+          belt.rotation.x = Math.PI / 2;
+          belt.scale.set(1.02, 0.86, 1);
+          belt.position.set(0, -0.24, 0);
+          torso.add(belt);
+
+          const buckle = makeMesh(createRoundedTrapezoidGeometry(0.088, 0.088, 0.072, 0.022, 0.014, 0.008), rangerTrimMat, false);
+          buckle.position.set(0, -0.24, 0.236);
+          torso.add(buckle);
+
+          // Diagonal ranger chest strap (fits cleanly around front & back)
+          const strap = makeMesh(new THREE.TorusGeometry(0.275, 0.022, 8, 28), rangerBeltMat, false);
+          strap.rotation.set(0.18, 0.0, 0.62);
+          strap.scale.set(0.98, 1.15, 0.88);
+          strap.position.set(0, 0.06, 0.005);
+          torso.add(strap);
+        }
+
+        if (oId === 'arctic_coat') {
           const coatMat = new THREE.MeshPhysicalMaterial({ color: 0x3b76a8, roughness: 0.75, sheen: 0.35 });
           const coat = makeMesh(new THREE.CapsuleGeometry(0.275, 0.54, 10, 22), coatMat);
           coat.scale.set(1.0, 1, 0.86);
@@ -1169,15 +1523,19 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
           const plate = makeMesh(plateGeo, armorMat);
           plate.position.set(0, 0.07, 0.01);
           torso.add(plate);
+          const shortsBand = makeMesh(new THREE.CylinderGeometry(0.278, 0.262, 0.16, 24), rangerShortsMat);
+          shortsBand.scale.set(1.0, 1, 0.85);
+          shortsBand.position.set(0, -0.34, 0);
+          torso.add(shortsBand);
         } else if (oId === 'pirate') {
           const sashMat = new THREE.MeshStandardMaterial({ color: 0xc2252c, roughness: 0.7 });
-          const sash = makeMesh(new THREE.TorusGeometry(0.245, 0.05, 10, 24), sashMat);
+          const sash = makeMesh(new THREE.TorusGeometry(0.252, 0.052, 10, 24), sashMat);
           sash.rotation.x = Math.PI / 2 + 0.12;
           sash.position.y = -0.22;
           torso.add(sash);
         } else if (oId === 'neon_glow') {
           const neonMat = new THREE.MeshBasicMaterial({ color: 0x2beeff });
-          const strip = makeMesh(new THREE.TorusGeometry(0.25, 0.022, 8, 28), neonMat, false);
+          const strip = makeMesh(new THREE.TorusGeometry(0.268, 0.022, 8, 28), neonMat, false);
           strip.rotation.x = Math.PI / 2;
           strip.position.y = 0.06;
           torso.add(strip);
@@ -1355,56 +1713,75 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         }
       }
 
-      // Raised hood cowl framing the BACK, TOP, and SIDES of the head —
-      // leaving the entire +Z face, eyes, and snout completely unobstructed!
+      // Raised hood cowl tailored to EVERY hero's skull — leaves +Z face, eyes, snout & beak 100% clear!
+      const hoodScale = pal.isReptile ? 1.03 : pal.hasShell ? 1.0 : 1.06;
       if (isHoodie) {
         const hoodShellMat = hoodieMat.clone();
         hoodShellMat.side = THREE.DoubleSide;
         const hoodShell = makeMesh(
-          new THREE.SphereGeometry(0.4, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.56),
+          new THREE.SphereGeometry(0.395, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.54),
           hoodShellMat
         );
         hoodShell.rotation.x = -Math.PI * 0.5;
-        hoodShell.position.set(0, 0.03, -0.03);
-        hoodShell.scale.set(1.06, 1.04, 1.1);
+        hoodShell.position.set(0, 0.032, -0.04);
+        hoodShell.scale.set(hoodScale, 1.04, pal.isReptile ? 1.02 : 1.08);
         head.add(hoodShell);
 
-        // Clean orange inner hood rim framing forehead and cheeks
+        // Clean orange/cyan inner hood rim framing forehead and cheeks
         const hoodRim = makeMesh(
-          new THREE.TorusGeometry(0.382, 0.042, 14, 32, Math.PI * 1.38),
+          new THREE.TorusGeometry(0.378, 0.04, 14, 32, Math.PI * 1.38),
           orangeAccentMat
         );
         hoodRim.rotation.z = -Math.PI * 0.19;
-        hoodRim.position.set(0, 0.03, 0.042);
-        hoodRim.scale.set(1.04, 1.02, 1);
+        hoodRim.position.set(0, 0.03, 0.035);
+        hoodRim.scale.set(hoodScale - 0.02, 1.02, 1);
         head.add(hoodRim);
       }
 
-      // Snout / Curved Beak + Nostrils + Smile + Whiskers
+      // Snout / Curved Raptor Beak + Nostrils + Smile + Whiskers + Species details
       if (pal.isBird) {
-        const upperBeak = makeMesh(new THREE.ConeGeometry(0.102, 0.31, 14), noseMat);
-        upperBeak.rotation.x = Math.PI / 2 + 0.22;
-        upperBeak.position.set(0, -0.025, 0.415);
+        const beakGoldMat = new THREE.MeshPhysicalMaterial({
+          color: 0xf5a623,
+          roughness: 0.24,
+          metalness: 0.12,
+          clearcoat: 0.8,
+        });
+        const cereMat = new THREE.MeshStandardMaterial({ color: 0xfcd34d, roughness: 0.55 });
+        const cere = makeMesh(new THREE.SphereGeometry(0.088, 12, 10), cereMat);
+        cere.scale.set(1.18, 0.7, 0.8);
+        cere.position.set(0, 0.006, 0.305);
+        head.add(cere);
+
+        const upperBeak = makeMesh(new THREE.ConeGeometry(0.098, 0.32, 14), beakGoldMat);
+        upperBeak.rotation.x = Math.PI / 2 + 0.26;
+        upperBeak.position.set(0, -0.03, 0.415);
         head.add(upperBeak);
-        const lowerBeak = makeMesh(new THREE.ConeGeometry(0.068, 0.19, 10), darkMat);
+        const beakHook = makeMesh(new THREE.ConeGeometry(0.04, 0.11, 8), darkMat);
+        beakHook.rotation.x = Math.PI * 0.82;
+        beakHook.position.set(0, -0.098, 0.525);
+        head.add(beakHook);
+        const lowerBeak = makeMesh(new THREE.ConeGeometry(0.064, 0.18, 10), darkMat);
         lowerBeak.rotation.x = Math.PI / 2 - 0.06;
-        lowerBeak.position.set(0, -0.075, 0.365);
+        lowerBeak.position.set(0, -0.075, 0.36);
         head.add(lowerBeak);
-        if (!isHoodie) {
-          for (let f = -1; f <= 1; f++) {
-            const crest = makeMesh(new THREE.ConeGeometry(0.052, 0.22, 8), f === 0 ? bellyMat : darkMat);
-            crest.position.set(f * 0.065, 0.335, -0.045);
-            crest.rotation.x = -0.58;
-            crest.rotation.z = f * -0.22;
-            head.add(crest);
-          }
+
+        // Regal feathered head crest (peeks out neatly even with hoodie!)
+        for (let f = -1; f <= 1; f++) {
+          const crest = makeMesh(
+            new THREE.ConeGeometry(0.046, isHoodie ? 0.18 : 0.24, 8),
+            f === 0 ? bellyMat : hId === 'sky_griffin' ? beakGoldMat : darkMat
+          );
+          crest.position.set(f * 0.062, isHoodie ? 0.36 : 0.335, isHoodie ? 0.02 : -0.045);
+          crest.rotation.x = isHoodie ? -0.35 : -0.58;
+          crest.rotation.z = f * -0.22;
+          head.add(crest);
         }
       } else {
-        const snoutZ = 0.24 + (pal.snoutLen - 1) * 0.085;
-        const noseZ = 0.352 + (pal.snoutLen - 1) * 0.14;
+        const snoutZ = 0.24 + (pal.snoutLen - 1) * 0.088;
+        const noseZ = 0.352 + (pal.snoutLen - 1) * 0.145;
         const snout = makeMesh(
-          new THREE.CapsuleGeometry(0.112, 0.135 * pal.snoutLen, 10, 16),
-          bellyMat
+          new THREE.CapsuleGeometry(pal.isReptile ? 0.096 : 0.112, 0.138 * pal.snoutLen, 10, 16),
+          pal.isReptile ? furMat : bellyMat
         );
         snout.rotation.x = Math.PI / 2;
         snout.scale.set(1.08, 1, 0.78);
@@ -1444,6 +1821,33 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         ]);
         const smile = makeMesh(new THREE.TubeGeometry(smileCurve, 16, 0.0085, 6, false), mouthMat, false);
         head.add(smile);
+
+        // Reptile jaw teeth & Komodo forked tongue for fierce lifelike character
+        if (pal.isReptile) {
+          const toothMat = new THREE.MeshStandardMaterial({ color: 0xfefce8, roughness: 0.35 });
+          for (const ts of [-1, 1]) {
+            for (let ti = 0; ti < 3; ti++) {
+              const tooth = makeMesh(new THREE.ConeGeometry(0.015, 0.048, 6), toothMat, false);
+              tooth.rotation.x = Math.PI;
+              tooth.position.set(ts * (0.078 - ti * 0.012), -0.105, snoutZ + 0.02 + ti * 0.055);
+              head.add(tooth);
+            }
+          }
+          if (hId === 'komodo') {
+            const tongueMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.35 });
+            const tongue = makeMesh(new THREE.CylinderGeometry(0.01, 0.008, 0.13, 6), tongueMat, false);
+            tongue.rotation.x = Math.PI / 2 + 0.15;
+            tongue.position.set(0, -0.098, noseZ + 0.06);
+            head.add(tongue);
+            for (const fs of [-1, 1]) {
+              const fork = makeMesh(new THREE.ConeGeometry(0.007, 0.05, 5), tongueMat, false);
+              fork.rotation.x = Math.PI / 2 + 0.1;
+              fork.rotation.z = fs * -0.45;
+              fork.position.set(fs * 0.014, -0.106, noseZ + 0.13);
+              head.add(fork);
+            }
+          }
+        }
 
         // Delicate curved whiskers on mammals
         if (pal.hasWhiskers) {
@@ -1534,7 +1938,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       const leftLid = makeEye(-1);
       const rightLid = makeEye(1);
 
-      // Ears (positioned cleanly with ZERO clipping into the orange hood rim!)
+      // Ears (positioned cleanly with tailored ear-hole cuffs on hoodies so ZERO clipping!)
       let leftEar: THREE.Group | undefined;
       let rightEar: THREE.Group | undefined;
       if ((hId === 'sky_griffin' || !pal.isBird) && !pal.hasShell) {
@@ -1542,33 +1946,78 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         const makeEar = (side: number) => {
           const earG = new THREE.Group();
           if (isHoodie) {
-            earG.position.set(side * 0.315, 0.295, -0.05);
-            earG.rotation.z = side * (pal.earScale[1] > 1.3 ? -0.36 : -0.58);
+            const isTallEar = pal.earScale[1] > 1.3;
+            earG.position.set(side * (isTallEar ? 0.29 : 0.305), isTallEar ? 0.325 : 0.285, -0.05);
+            earG.rotation.z = side * (isTallEar ? -0.34 : -0.56);
+            // Stitched orange/cyan ear-slot cuff around the base of the ear!
+            const earCuff = makeMesh(
+              new THREE.TorusGeometry(0.088, 0.018, 8, 16),
+              orangeAccentMat,
+              false
+            );
+            earCuff.rotation.x = Math.PI / 2;
+            earCuff.position.y = -0.055;
+            earG.add(earCuff);
           } else {
-            earG.position.set(side * 0.275, 0.245, -0.025);
-            earG.rotation.z = side * (pal.earScale[1] > 1.3 ? -0.3 : -0.52);
+            earG.position.set(side * 0.27, 0.245, -0.025);
+            earG.rotation.z = side * (pal.earScale[1] > 1.3 ? -0.28 : -0.52);
           }
-          const earScaleFactor = isHoodie ? 0.88 : 1.0;
-          const outer = makeMesh(new THREE.SphereGeometry(0.112, 14, 12), darkMat);
+          const earScaleFactor = isHoodie ? 0.92 : 1.0;
+          const outer = makeMesh(new THREE.SphereGeometry(0.11, 14, 12), hId === 'fennec' ? furMat : darkMat);
           outer.scale.set(
             pal.earScale[0] * earScaleFactor,
             pal.earScale[1] * earScaleFactor,
             pal.earScale[2] * earScaleFactor
           );
           earG.add(outer);
-          const inner = makeMesh(new THREE.SphereGeometry(0.074, 12, 10), earInnerMat);
+          const inner = makeMesh(new THREE.SphereGeometry(0.072, 12, 10), earInnerMat);
           inner.scale.set(
-            pal.earScale[0] * 0.86 * earScaleFactor,
+            pal.earScale[0] * 0.85 * earScaleFactor,
             pal.earScale[1] * 0.82 * earScaleFactor,
             pal.earScale[2] * 0.56 * earScaleFactor
           );
           inner.position.set(0, -0.008, 0.032);
           earG.add(inner);
+
+          // Iconic dark lynx ear-tufts!
+          if (hId === 'crystal_lynx') {
+            const tuft = makeMesh(new THREE.ConeGeometry(0.032, 0.14, 6), darkMat);
+            tuft.position.set(0, 0.195 * earScaleFactor, 0);
+            earG.add(tuft);
+          }
           head.add(earG);
           return earG;
         };
         leftEar = makeEar(-1);
         rightEar = makeEar(1);
+      }
+
+      // Signature orbiting crystal crown shards for Crystal Lynx & glowing crescent for Eclipse Panther
+      let crystalCrown: THREE.Group | undefined;
+      if (hId === 'crystal_lynx') {
+        crystalCrown = new THREE.Group();
+        crystalCrown.position.y = 0.44;
+        const cMat = new THREE.MeshPhysicalMaterial({
+          color: 0x7ce8ff,
+          emissive: 0x06b6d4,
+          emissiveIntensity: 0.65,
+          roughness: 0.12,
+          metalness: 0.35,
+        });
+        for (let ci = 0; ci < 3; ci++) {
+          const ca = (ci / 3) * Math.PI * 2;
+          const shard = makeMesh(new THREE.OctahedronGeometry(0.062, 0), cMat, false);
+          shard.scale.set(0.65, 1.55, 0.65);
+          shard.position.set(Math.cos(ca) * 0.24, Math.sin(ci) * 0.04, Math.sin(ca) * 0.24);
+          crystalCrown.add(shard);
+        }
+        head.add(crystalCrown);
+      } else if (hId === 'eclipse_panther' && !isHoodie) {
+        const cresMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+        const cres = makeMesh(new THREE.TorusGeometry(0.068, 0.016, 8, 18, Math.PI * 1.25), cresMat, false);
+        cres.position.set(0, 0.22, 0.255);
+        cres.rotation.z = Math.PI * 0.38;
+        head.add(cres);
       }
 
       // Headgear outfits
@@ -1634,40 +2083,93 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         }
       }
 
-      // Single seamless curved tapered tail with fluffy plume tip (zero gap!)
+      // Sleeker, thinner, shorter species-tailored tail (zero chunky sausage tail!)
       const tail = new THREE.Group();
       tail.position.set(0, 0.56, -0.185);
-      const tailCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0.02, 0.02),
-        new THREE.Vector3(0, -0.1, -0.22),
-        new THREE.Vector3(0, -0.16, -0.44),
-        new THREE.Vector3(0, -0.02, -0.62),
-        new THREE.Vector3(0, 0.14, -0.68),
-      ]);
-      const tailBaseGeo = createTaperedTubeGeometry(
-        tailCurve,
-        22,
-        12,
-        0.105,
-        0.048,
-        pal.isReptile ? 0.01 : 0.022
-      );
-      const tailBody = makeMesh(tailBaseGeo, furMat);
-      tail.add(tailBody);
-
       const tailTip = new THREE.Group();
-      tailTip.position.set(0, 0.12, -0.67);
       const tipMat = new THREE.MeshPhysicalMaterial({
         color: pal.tailTip,
         roughness: 0.78,
-        sheen: 0.45,
+        sheen: 0.42,
       });
-      const tipPlume = makeMesh(new THREE.SphereGeometry(0.064, 14, 12), tipMat);
-      tipPlume.scale.set(0.95, 1.5, 0.95);
-      tipPlume.position.set(0, 0.045, -0.01);
-      tipPlume.rotation.x = -0.35;
-      tailTip.add(tipPlume);
-      tail.add(tailTip);
+
+      if (hId === 'eagle') {
+        // Neat fanned raptor tail feathers
+        for (let tf = -2; tf <= 2; tf++) {
+          const feather = makeMesh(new THREE.SphereGeometry(0.048, 10, 8), tf % 2 === 0 ? tipMat : darkMat);
+          feather.scale.set(0.95, 0.25, 3.2 - Math.abs(tf) * 0.35);
+          feather.position.set(tf * 0.055, -0.08, -0.19);
+          feather.rotation.y = tf * -0.22;
+          feather.rotation.x = 0.24;
+          tail.add(feather);
+        }
+        tail.add(tailTip);
+      } else if (hId === 'panda' || hId === 'polar_bear' || hId === 'sea_turtle') {
+        // Cute neat petite bobtail
+        const bob = makeMesh(new THREE.SphereGeometry(hId === 'sea_turtle' ? 0.048 : 0.068, 12, 10), tipMat);
+        bob.scale.set(0.88, 0.86, 1.18);
+        bob.position.set(0, -0.06, -0.12);
+        tail.add(bob);
+        tail.add(tailTip);
+      } else if (hId === 'crystal_lynx') {
+        // Short lynx bobtail with dark frosted tip
+        const bob = makeMesh(new THREE.CapsuleGeometry(0.042, 0.14, 6, 10), furMat);
+        bob.rotation.x = Math.PI * 0.38;
+        bob.position.set(0, -0.04, -0.12);
+        tail.add(bob);
+        const bobTip = makeMesh(new THREE.SphereGeometry(0.044, 10, 8), tipMat);
+        bobTip.position.set(0, 0.01, -0.21);
+        tailTip.add(bobTip);
+        tail.add(tailTip);
+      } else {
+        // Sleek, slender, gracefully tapered tail — slightly shorter & noticeably thinner!
+        const isReptile = Boolean(pal.isReptile);
+        const isLongCat = hId === 'jaguar' || hId === 'eclipse_panther' || hId === 'sky_griffin';
+        const tailCurve = new THREE.CatmullRomCurve3(
+          isReptile
+            ? [
+                new THREE.Vector3(0, 0.0, 0.02),
+                new THREE.Vector3(0, -0.09, -0.2),
+                new THREE.Vector3(0, -0.14, -0.4),
+                new THREE.Vector3(0, -0.12, -0.58),
+              ]
+            : [
+                new THREE.Vector3(0, 0.01, 0.02),
+                new THREE.Vector3(0, -0.08, -0.18),
+                new THREE.Vector3(0, -0.12, -0.34),
+                new THREE.Vector3(0, -0.01, isLongCat ? -0.52 : -0.47),
+                new THREE.Vector3(0, 0.1, isLongCat ? -0.55 : -0.5),
+              ]
+        );
+        const tailBaseGeo = createTaperedTubeGeometry(
+          tailCurve,
+          20,
+          12,
+          isReptile ? 0.068 : 0.066,
+          isReptile ? 0.022 : 0.026,
+          isReptile ? 0.008 : hId === 'fennec' || hId === 'night_wolf' ? 0.022 : 0.011
+        );
+        const tailBody = makeMesh(tailBaseGeo, furMat);
+        tail.add(tailBody);
+
+        if (isReptile) {
+          for (let ri = 0; ri < 3; ri++) {
+            const scute = makeMesh(new THREE.ConeGeometry(0.02, 0.056, 5), darkMat);
+            scute.position.set(0, -0.03 - ri * 0.03, -0.16 - ri * 0.12);
+            scute.rotation.x = -0.35;
+            tail.add(scute);
+          }
+          tailTip.position.set(0, -0.12, -0.57);
+        } else {
+          tailTip.position.set(0, 0.09, isLongCat ? -0.54 : -0.49);
+          const tipPlume = makeMesh(new THREE.SphereGeometry(0.044, 12, 10), tipMat);
+          tipPlume.scale.set(0.88, 1.32, 0.88);
+          tipPlume.position.set(0, 0.034, -0.008);
+          tipPlume.rotation.x = -0.32;
+          tailTip.add(tipPlume);
+        }
+        tail.add(tailTip);
+      }
       body.add(tail);
 
       // Mystical aura ring for premium skins
@@ -1704,6 +2206,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         rightString,
         cape,
         auraRing,
+        crystalCrown,
       };
     };
 
@@ -1815,13 +2318,31 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       currentYaw += (targetYaw - currentYaw) * Math.min(1, dt * 8);
       heroRoot.rotation.y = currentYaw;
 
-      // Floating motes rotation (zero allocations)
-      motes.rotation.y = totalTime * 0.14;
+      // Seasonal motes animation (falling snow in Kerst/Winter, gentle drift otherwise)
+      motes.rotation.y = totalTime * (isFallingSnow ? 0.08 : 0.14);
       const posArr = moteGeo.attributes.position.array as Float32Array;
       for (let i = 0; i < moteCount; i++) {
-        posArr[i * 3 + 1] += Math.sin(totalTime * 1.4 + moteSeeds[i]) * 0.0022;
+        if (isFallingSnow) {
+          posArr[i * 3 + 1] -= dt * (0.42 + (i % 4) * 0.08);
+          posArr[i * 3] += Math.sin(totalTime * 1.1 + moteSeeds[i]) * dt * 0.12;
+          if (posArr[i * 3 + 1] < 0.02) {
+            posArr[i * 3 + 1] = 3.25 + (i % 3) * 0.15;
+          }
+        } else {
+          posArr[i * 3 + 1] += Math.sin(totalTime * 1.4 + moteSeeds[i]) * 0.0022;
+        }
       }
       moteGeo.attributes.position.needsUpdate = true;
+
+      // Twinkle festive holiday bulbs gently
+      if (seasonBulbs.length > 0) {
+        for (let bi = 0; bi < seasonBulbs.length; bi++) {
+          const b = seasonBulbs[bi];
+          const pulse = 0.65 + 0.35 * Math.sin(totalTime * 3.2 + b.phase);
+          b.mat.opacity = pulse;
+          b.mat.transparent = true;
+        }
+      }
 
       if (!rig) {
         renderer.render(scene, camera);
@@ -1981,6 +2502,10 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       if (rig.auraRing) {
         rig.auraRing.rotation.z = totalTime * 1.1;
         rig.auraRing.position.y = 1.0 + Math.sin(totalTime * 2.4) * 0.08;
+      }
+      if (rig.crystalCrown) {
+        rig.crystalCrown.rotation.y = totalTime * 0.95;
+        rig.crystalCrown.position.y = 0.44 + Math.sin(totalTime * 2.6) * 0.03;
       }
 
       slashMat.opacity = slashOpacity;
