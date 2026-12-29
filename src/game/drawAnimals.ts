@@ -3974,6 +3974,7 @@ export function drawHeroTopDown(
     crystal_lynx: { grad: ['#4082CC', '#235FA3', '#123661'], outline: '#0A213D', accent: '#7EF2FF', highlight: '#D1FBFF', back: '#1B497D' },
     sky_griffin: { grad: ['#4685E0', '#2563C2', '#123873'], outline: '#0B234A', accent: '#FFD24D', highlight: '#FFF0B8', back: '#1C4B94' },
     eclipse_panther: { grad: ['#8247BD', '#5C2B8F', '#321452'], outline: '#200B36', accent: '#F472B6', highlight: '#FCD1E8', back: '#451F6E' },
+    rudolph: { grad: ['#DC2626', '#B91C1C', '#7F1D1D'], outline: '#450A0A', accent: '#FDE047', highlight: '#FEF08A', back: '#991B1B' },
   };
   const defHud2 = DEFAULT_HOODIE_2D[heroId] ?? DEFAULT_HOODIE_2D.meerkat;
 
@@ -4254,6 +4255,8 @@ export function drawHeroTopDown(
         ? '#93C5FD'
         : heroId === 'eclipse_panther'
         ? '#3A245C'
+        : heroId === 'rudolph'
+        ? '#8C5530'
         : heroId === 'eagle'
         ? '#614126'
         : '#D9B17C';
@@ -4455,6 +4458,8 @@ export function drawHeroTopDown(
       ? ['#F0F9FF', '#93C5FD', '#2563EB']
       : heroId === 'eclipse_panther'
       ? ['#583B87', '#261D3A', '#110C1C']
+      : heroId === 'rudolph'
+      ? ['#B07246', '#8C5530', '#4A2B15']
       : ['#F8E3C0', '#DFBA88', '#996D3E'];
 
   const hx = heroId === 'polar_bear' || heroId === 'panda' || heroId === 'crocodile' || heroId === 'sea_turtle' ? 14 : 12;
@@ -4546,6 +4551,68 @@ export function drawHeroTopDown(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  }
+
+  // Roedolf branching antlers, glowing red nose & golden jingle-bell collar
+  if (heroId === 'rudolph') {
+    // Festive red collar & tiny golden bells peeking around neck
+    ctx.strokeStyle = '#B91C1C';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(hx - 6.5, 0, 7.6, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.stroke();
+    ctx.fillStyle = '#FDE047';
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 0.7;
+    for (const by of [-4.6, 0, 4.6]) {
+      ctx.beginPath();
+      ctx.arc(hx - 0.5 + (by === 0 ? 1.5 : 0), by, by === 0 ? 2.1 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Branching antlers sweeping gracefully sideways/back
+    ctx.strokeStyle = '#6F4321';
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(hx - 1.5, s * (hry - 1.5));
+      ctx.quadraticCurveTo(hx - 3.5, s * (hry + 8.5), hx - 1.0, s * (hry + 14.5));
+      ctx.stroke();
+      ctx.strokeStyle = '#D9A05B';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(hx - 2.6, s * (hry + 5.8));
+      ctx.lineTo(hx + 3.0, s * (hry + 8.4));
+      ctx.moveTo(hx - 2.3, s * (hry + 9.8));
+      ctx.lineTo(hx - 6.8, s * (hry + 13.0));
+      ctx.moveTo(hx - 1.2, s * (hry + 12.2));
+      ctx.lineTo(hx + 3.2, s * (hry + 14.4));
+      ctx.stroke();
+      ctx.strokeStyle = '#6F4321';
+    }
+
+    // Bright glowing red nose + soft radial halo
+    const ng = ctx.createRadialGradient(hx + hrx + 1.2, 0, 0.5, hx + hrx + 1.2, 0, 8.5);
+    ng.addColorStop(0, 'rgba(255, 45, 45, 0.72)');
+    ng.addColorStop(1, 'rgba(255, 45, 45, 0)');
+    ctx.fillStyle = ng;
+    ctx.beginPath();
+    ctx.arc(hx + hrx + 1.2, 0, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FF1E27';
+    ctx.strokeStyle = '#7F1D1D';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.arc(hx + hrx + 1.2, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFC9C9';
+    ctx.beginPath();
+    ctx.arc(hx + hrx + 2.1, -1.0, 1.0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Species eye patches
@@ -4780,6 +4847,7 @@ export function drawHeroPortrait(
     crystal_lynx: '#353154',
     sky_griffin: '#2563EB',
     eclipse_panther: '#2E1065',
+    rudolph: '#7F1D1D',
   };
 
   ctx.save();

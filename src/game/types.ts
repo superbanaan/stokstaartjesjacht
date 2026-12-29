@@ -31,7 +31,25 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   },
 };
 
-export type GameMode = 'story' | 'survival' | 'club_arena' | 'showdown';
+export type GameMode = 'story' | 'survival' | 'duo_survivor' | 'club_arena' | 'showdown';
+
+export type MatchModifier = 'normal' | 'turbo' | 'power' | 'extra_life';
+
+export interface ShowdownRules {
+  /** 0 = Uit (geen tijdslimiet), anders 1..30 minuten */
+  timeLimitMinutes: number;
+  /** 0 = Uit (geen rondelimiet), anders 1..15 rondes/KO's */
+  targetRounds: number;
+  modifier: MatchModifier;
+  mapId: MapId;
+}
+
+export const DEFAULT_SHOWDOWN_RULES: ShowdownRules = {
+  timeLimitMinutes: 2,
+  targetRounds: 3,
+  modifier: 'normal',
+  mapId: 'savanna',
+};
 
 export type MapId =
   | 'savanna'
@@ -81,13 +99,15 @@ export type HeroId =
   | 'night_wolf'
   | 'crystal_lynx'
   | 'sky_griffin'
-  | 'eclipse_panther';
+  | 'eclipse_panther'
+  | 'rudolph';
 
 export interface HeroDef {
   id: HeroId;
   name: string;
   mapId: MapId;
   unlockLevel: number;
+  eventOnly?: 'new_year_2027';
   basicName: string;
   specialName: string;
   specialDesc: string;
@@ -459,6 +479,7 @@ export interface PlayerProgress {
   ownedOutfits: OutfitId[];
   equippedOutfit: OutfitId;
   equippedHero: HeroId;
+  ownedSpecialHeroes?: HeroId[];
   extraLivesBought: number;
   bootsLevel: number;
   digLevel: number;
@@ -553,6 +574,13 @@ export interface HudSnapshot {
   showdownWinner?: string | null;
   isBotShowdown?: boolean;
   showdownBotSkill?: number;
+  showdownTimeLeftSeconds?: number | null;
+  showdownTargetRounds?: number;
+  showdownModifier?: MatchModifier;
+  duoPartnerName?: string | null;
+  duoPartnerHp?: number;
+  duoPartnerMaxHp?: number;
+  duoPartnerDown?: boolean;
   survivalSeconds?: number;
 }
 
@@ -657,7 +685,8 @@ export interface Meerkat {
     | 'wave_dash'
     | 'bamboo_roll'
     | 'shadow_dash'
-    | 'crystal_dash';
+    | 'crystal_dash'
+    | 'antler_charge';
   specialHitIds: Set<number>;
   burrowDirX: number;
   burrowDirY: number;

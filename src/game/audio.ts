@@ -567,6 +567,30 @@ export class SoundEngine {
     osc.stop(now + 0.24);
   }
 
+  public playJingleBells(soft: boolean = false): void {
+    const r = this.ready('combat');
+    if (!r) return;
+    const { ctx, out } = r;
+    const now = ctx.currentTime;
+    const freqs = soft ? [2637.02, 3135.96, 3951.07] : [2637.02, 3135.96, 3520.0, 4186.01, 5274.04];
+    const peak = soft ? 0.028 : 0.068;
+    const dur = soft ? 0.16 : 0.34;
+    freqs.forEach((f, idx) => {
+      const start = now + idx * (soft ? 0.018 : 0.024);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f + (Math.random() - 0.5) * 28, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak * (1 - idx * 0.1), start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    });
+  }
+
   public playShieldBlock(): void {
     const r = this.ready('combat');
     if (!r) return;

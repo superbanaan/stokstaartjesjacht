@@ -10,7 +10,7 @@
         "score": { "type": "integer" },
         "highestLevel": { "type": "integer" },
         "kills": { "type": "integer" },
-        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
+        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther","rudolph"] },
         "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -26,7 +26,7 @@
         "friendCode": { "type": "string", "minLength": 6, "maxLength": 8, "pattern": "^[A-Z0-9]+$" },
         "iconId": { "type": "string", "enum": ["hoodie_meerkat","meerkat","crown","shield","flame","crystal","paw","sword","moon","banana","bolt","compass","star","phoenix","dragon","trident","trophy","diamond","jaguar_badge","fennec_badge","polar_badge","eagle_badge","croc_badge","komodo_badge","turtle_badge","panda_badge","wolf_badge","lynx_badge","griffin_badge","panther_badge","viking_helm","samurai_helm","golden_mask","ice_crown","meteor","galaxy_orb"] },
         "titleId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-z_]+$" },
-        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
+        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther","rudolph"] },
         "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "highestLevel": { "type": "integer" },
         "highScore": { "type": "integer" },
@@ -85,6 +85,30 @@
       },
       "required": ["hostUid", "guestUid", "hostName", "guestName", "mapId", "status", "winnerUid", "createdAt", "updatedAt"]
     },
+    "GameLobby": {
+      "title": "GameLobby",
+      "description": "Code-based multiplayer lobby for customizable 1v1 Showdown and real-player-only Duo Survivor co-op.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "mode": { "type": "string", "enum": ["showdown", "duo_survivor"] },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "guestUid": { "type": "string", "maxLength": 128 },
+        "guestName": { "type": "string", "maxLength": 24 },
+        "mapId": { "type": "string", "enum": ["savanna","jungle","desert","tundra","mountains","swamp","volcano","ocean","bamboo","nightwood","crystal","sky_ruins","shadow_citadel"] },
+        "timeLimitMinutes": { "type": "integer", "minimum": 0, "maximum": 30 },
+        "targetRounds": { "type": "integer", "minimum": 0, "maximum": 15 },
+        "modifier": { "type": "string", "enum": ["normal", "turbo", "power", "extra_life"] },
+        "status": { "type": "string", "enum": ["waiting", "active", "finished"] },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "hostState": { "type": "object" },
+        "guestState": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "mode", "hostUid", "hostName", "guestUid", "guestName", "mapId", "timeLimitMinutes", "targetRounds", "modifier", "status", "winnerUid", "createdAt", "updatedAt"]
+    },
     "Club": {
       "title": "Club",
       "description": "Player-created club for giant co-op maps and chat.",
@@ -113,7 +137,7 @@
         "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
         "iconId": { "type": "string", "enum": ["hoodie_meerkat","meerkat","crown","shield","flame","crystal","paw","sword","moon","banana","bolt","compass","star","phoenix","dragon","trident","trophy","diamond","jaguar_badge","fennec_badge","polar_badge","eagle_badge","croc_badge","komodo_badge","turtle_badge","panda_badge","wolf_badge","lynx_badge","griffin_badge","panther_badge","viking_helm","samurai_helm","golden_mask","ice_crown","meteor","galaxy_orb"] },
         "titleId": { "type": "string", "maxLength": 32 },
-        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
+        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther","rudolph"] },
         "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "role": { "type": "string", "enum": ["owner", "member"] },
         "ready": { "type": "boolean" },
@@ -140,7 +164,7 @@
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
-        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther"] },
+        "heroId": { "type": "string", "enum": ["meerkat","jaguar","fennec","polar_bear","eagle","crocodile","komodo","sea_turtle","panda","night_wolf","crystal_lynx","sky_griffin","eclipse_panther","rudolph"] },
         "outfitId": { "type": "string", "enum": ["default","grey_hoodie","red_cape","safari","ninja","swamp_cloak","pirate","arctic_coat","volcano_armor","samurai","royal","cloud_robe","cyber_hoodie","golden_fur","shadow_aura","neon_glow","emerald_spirit","lava_king","star_king","street_hoodie","jungle_crown","frost_viking","sky_armor","reef_pirate","magma_scales","bamboo_monk","eclipse_cloak"] },
         "x": { "type": "number" },
         "y": { "type": "number" },
@@ -184,6 +208,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "survivalSeconds", "wave", "kills", "heroId", "outfitId", "updatedAt"]
+    },
+    "DailyPollVote": {
+      "title": "DailyPollVote",
+      "description": "Shared vote and optional short reaction for the daily Dierenwacht poll.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "pollId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "iconId": { "type": "string", "enum": ["hoodie_meerkat","meerkat","crown","shield","flame","crystal","paw","sword","moon","banana","bolt","compass","star","phoenix","dragon","trident","trophy","diamond","jaguar_badge","fennec_badge","polar_badge","eagle_badge","croc_badge","komodo_badge","turtle_badge","panda_badge","wolf_badge","lynx_badge","griffin_badge","panther_badge","viking_helm","samurai_helm","golden_mask","ice_crown","meteor","galaxy_orb"] },
+        "choiceIndex": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "reaction": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dateKey", "pollId", "displayName", "iconId", "choiceIndex", "reaction", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -193,10 +234,12 @@
     "/news/{postId}": { "schema": { "$ref": "#/entities/NewsPost" }, "description": "Admin-managed news feed readable by everyone." },
     "/reviews/{uid}": { "schema": { "$ref": "#/entities/Review" }, "description": "Player 1-5 star reviews keyed by UID." },
     "/showdownRooms/{roomId}": { "schema": { "$ref": "#/entities/ShowdownRoom" }, "description": "Friend-only 1v1 real-time Showdown rooms." },
+    "/gameLobbies/{lobbyCode}": { "schema": { "$ref": "#/entities/GameLobby" }, "description": "Code-based multiplayer lobbies for customizable Showdown and Duo Survivor." },
     "/clubs/{clubId}": { "schema": { "$ref": "#/entities/Club" }, "description": "Clubs for cooperative giant-map play." },
     "/clubs/{clubId}/members/{uid}": { "schema": { "$ref": "#/entities/ClubMember" }, "description": "Members belonging to a club." },
     "/clubs/{clubId}/messages/{msgId}": { "schema": { "$ref": "#/entities/ClubMessage" }, "description": "Club chat messages." },
     "/clubs/{clubId}/presence/{uid}": { "schema": { "$ref": "#/entities/ClubPresence" }, "description": "Live co-op coordinates in club arenas." },
-    "/friendRequests/{reqId}": { "schema": { "$ref": "#/entities/FriendRequest" }, "description": "Friend requests and accepted friendships." }
+    "/friendRequests/{reqId}": { "schema": { "$ref": "#/entities/FriendRequest" }, "description": "Friend requests and accepted friendships." },
+    "/dailyPolls/{dateKey}/votes/{uid}": { "schema": { "$ref": "#/entities/DailyPollVote" }, "description": "Daily poll votes and short reactions keyed by player UID." }
   }
 }

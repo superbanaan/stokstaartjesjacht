@@ -45,7 +45,8 @@ service cloud.firestore {
         'night_wolf',
         'crystal_lynx',
         'sky_griffin',
-        'eclipse_panther'
+        'eclipse_panther',
+        'rudolph'
       ];
     }
 
@@ -566,12 +567,12 @@ service cloud.firestore {
         && st.displayName is string && st.displayName.size() >= 2 && st.displayName.size() <= 24
         && isValidHeroId(st.heroId)
         && isValidOutfitId(st.outfitId)
-        && st.x is number && st.x >= 0 && st.x <= 2000
-        && st.y is number && st.y >= 0 && st.y <= 1500
+        && st.x is number && st.x >= 0 && st.x <= 4000
+        && st.y is number && st.y >= 0 && st.y <= 3000
         && st.angle is number && st.angle >= -10 && st.angle <= 10
         && st.hp is number && st.hp >= 0 && st.hp <= 200
         && st.maxHp is number && st.maxHp >= 1 && st.maxHp <= 200
-        && st.kos is int && st.kos >= 0 && st.kos <= 10
+        && st.kos is int && st.kos >= 0 && st.kos <= 20
         && st.attacking is bool
         && st.updatedAtMs is number
       );
@@ -649,6 +650,135 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(roomId)
+        && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
+    }
+
+    // ==================== CODE-BASED MULTIPLAYER LOBBIES (SHOWDOWN & DUO SURVIVOR) ====================
+    function isValidGameLobby(data) {
+      return data.keys().hasAll([
+          'code',
+          'mode',
+          'hostUid',
+          'hostName',
+          'guestUid',
+          'guestName',
+          'mapId',
+          'timeLimitMinutes',
+          'targetRounds',
+          'modifier',
+          'status',
+          'winnerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'mode',
+          'hostUid',
+          'hostName',
+          'guestUid',
+          'guestName',
+          'mapId',
+          'timeLimitMinutes',
+          'targetRounds',
+          'modifier',
+          'status',
+          'winnerUid',
+          'hostState',
+          'guestState',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 12 && data.code.matches('^[A-Z0-9]+$')
+        && data.mode is string && data.mode in ['showdown', 'duo_survivor']
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 2 && data.hostName.size() <= 24
+        && data.guestUid is string && data.guestUid.size() <= 128 && (data.guestUid == '' || (isValidId(data.guestUid) && data.guestUid != data.hostUid))
+        && data.guestName is string && data.guestName.size() <= 24
+        && isValidMapId(data.mapId)
+        && data.timeLimitMinutes is int && data.timeLimitMinutes >= 0 && data.timeLimitMinutes <= 30
+        && data.targetRounds is int && data.targetRounds >= 0 && data.targetRounds <= 15
+        && data.modifier is string && data.modifier in ['normal', 'turbo', 'power', 'extra_life']
+        && data.status is string && data.status in ['waiting', 'active', 'finished']
+        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && (!('hostState' in data) || isValidShowdownPlayerState(data.hostState))
+        && (!('guestState' in data) || isValidShowdownPlayerState(data.guestState))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /gameLobbies/{lobbyCode} {
+      allow get: if isVerifiedUser()
+        && isValidId(lobbyCode)
+        && lobbyCode.size() >= 4
+        && lobbyCode.size() <= 12
+        && lobbyCode.matches('^[A-Z0-9]+$');
+
+      allow list: if isVerifiedUser()
+        && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid)
+        && request.query.limit <= 10;
+
+      allow create: if isVerifiedUser()
+        && isValidId(lobbyCode)
+        && isValidGameLobby(incoming())
+        && incoming().code == lobbyCode
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().guestName == ''
+        && incoming().status == 'waiting'
+        && incoming().winnerUid == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(lobbyCode)
+        && isValidGameLobby(incoming())
+        && incoming().code == existing().code
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Guest joins an open waiting lobby by code
+          (
+            existing().status == 'waiting'
+            && existing().guestUid == ''
+            && request.auth.uid != existing().hostUid
+            && incoming().guestUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'updatedAt'])
+          )
+          // Host updates rules, starts/finishes match, or syncs own player state
+          || (
+            existing().hostUid == request.auth.uid
+            && incoming().guestUid == existing().guestUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'mode',
+              'mapId',
+              'timeLimitMinutes',
+              'targetRounds',
+              'modifier',
+              'status',
+              'winnerUid',
+              'hostState',
+              'updatedAt'
+            ])
+          )
+          // Guest syncs own player state, finishes match, or leaves lobby
+          || (
+            existing().guestUid == request.auth.uid
+            && (incoming().guestUid == existing().guestUid || incoming().guestUid == '')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestUid',
+              'guestName',
+              'guestState',
+              'status',
+              'winnerUid',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(lobbyCode)
         && (existing().hostUid == request.auth.uid || existing().guestUid == request.auth.uid);
     }
 
@@ -990,6 +1120,93 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(reqId)
         && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // ==================== DAILY POLL VOTES & REACTIONS ====================
+    function isValidDailyPollVote(data, dateKey) {
+      return data.keys().hasAll([
+          'uid',
+          'dateKey',
+          'pollId',
+          'displayName',
+          'iconId',
+          'choiceIndex',
+          'reaction',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'dateKey',
+          'pollId',
+          'displayName',
+          'iconId',
+          'choiceIndex',
+          'reaction',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.dateKey is string
+        && data.dateKey.size() == 10
+        && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dateKey == dateKey
+        && data.pollId is string
+        && data.pollId.size() >= 3
+        && data.pollId.size() <= 64
+        && data.pollId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 24
+        && isValidIconId(data.iconId)
+        && data.choiceIndex is int
+        && data.choiceIndex >= 0
+        && data.choiceIndex <= 5
+        && data.reaction is string
+        && data.reaction.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /dailyPolls/{dateKey}/votes/{uid} {
+      allow get: if isValidId(dateKey) && isValidId(uid);
+      allow list: if isValidId(dateKey)
+        && resource.data.choiceIndex >= 0
+        && request.query.limit <= 100;
+
+      allow create: if isVerifiedUser()
+        && isValidId(dateKey)
+        && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidDailyPollVote(incoming(), dateKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(dateKey)
+        && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidDailyPollVote(incoming(), dateKey)
+        && incoming().uid == existing().uid
+        && incoming().dateKey == existing().dateKey
+        && incoming().pollId == existing().pollId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'iconId',
+          'choiceIndex',
+          'reaction',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(dateKey)
+        && isValidId(uid)
+        && uid == request.auth.uid;
     }
   }
 }

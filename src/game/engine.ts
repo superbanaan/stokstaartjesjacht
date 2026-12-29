@@ -14,6 +14,7 @@ import {
   pickRandomBotLoadout,
   ROUNDS_PER_ANIMAL,
 } from './catalog';
+import { getCurrentSeasonTheme } from './season';
 import { drawHeroTopDown, drawRescueAnimal } from './drawAnimals';
 import {
   ActiveStatus,
@@ -35,6 +36,7 @@ import {
   HumanKind,
   MapDef,
   MapId,
+  MatchModifier,
   Meerkat,
   Obstacle,
   Particle,
@@ -44,6 +46,7 @@ import {
   Projectile,
   RescueCage,
   ShowdownPlayerState,
+  ShowdownRules,
   SlashEffect,
   TouchInput,
 } from './types';
@@ -121,6 +124,13 @@ export class MeerkatEngine {
   private showdownBotStrafeDir = 1;
   private showdownBotRespawnTimer = 0;
   private showdownBotHitFlash = 0;
+  private showdownTimeLimitMinutes = 0;
+  private showdownTimeLeftSeconds: number | null = null;
+  private showdownTargetRounds = 3;
+  private matchModifier: MatchModifier = 'normal';
+  private duoPartnerName: string | null = null;
+  private duoPartnerState: ShowdownPlayerState | null = null;
+  private duoDowned = false;
   private survivalSeconds = 0;
   private survivalScoreTick = 0;
 
@@ -173,6 +183,36 @@ export class MeerkatEngine {
   private obstacles: Obstacle[] = [];
   private grassTufts: GrassTuft[] = [];
   private footprints: FootprintDecal[] = [];
+  private reindeerTracks: {
+    x: number;
+    y: number;
+    angle: number;
+    life: number;
+    maxLife: number;
+    tickTimer: number;
+    side: -1 | 1;
+  }[] = [];
+  private reindeerBellTimer = 0;
+  private reindeerTrackTimer = 0;
+  private groundPatches: {
+    x: number;
+    y: number;
+    rx: number;
+    ry: number;
+    rot: number;
+    kind: 'patch' | 'pebble' | 'crack';
+    alpha: number;
+    shade: 'dark' | 'light';
+  }[] = [];
+  private snowDrifts: {
+    x: number;
+    y: number;
+    rx: number;
+    ry: number;
+    rot: number;
+    phase: number;
+    speed: number;
+  }[] = [];
   private motes: AmbientMote[] = [];
   private hazards: GroundHazard[] = [];
   private enemies: HumanEnemy[] = [];
@@ -226,7 +266,7 @@ export class MeerkatEngine {
   }
 
   private getActiveHero(): HeroDef {
-    const unlocked = getUnlockedHeroes(this.progress.highestLevel);
+    const unlocked = getUnlockedHeroes(this.progress.highestLevel, this.progress.ownedSpecialHeroes);
     const id = unlocked.includes(this.progress.equippedHero) ? this.progress.equippedHero : 'meerkat';
     return getHeroById(id);
   }
@@ -331,6 +371,9 @@ export class MeerkatEngine {
     this.obstacles = [];
     this.grassTufts = [];
     this.footprints = [];
+    this.reindeerTracks = [];
+    this.groundPatches = [];
+    this.snowDrifts = [];
 
     this.obstacles.push({
       x: this.worldW * 0.5,
@@ -385,6 +428,44 @@ export class MeerkatEngine {
         bendVx: 0,
         bendVy: 0,
       });
+    }
+
+    // Layered ground structure (organic patches, pebbles, subtle micro-grain)
+    const patchCount = Math.min(84, Math.max(40, Math.floor((this.worldW * this.worldH) / 28000)));
+    for (let i = 0; i < patchCount; i++) {
+      const rRoll = Math.random();
+      this.groundPatches.push({
+        x: randRange(24, Math.max(48, this.worldW - 24)),
+        y: randRange(78, Math.max(108, this.worldH - 24)),
+        rx: rRoll < 0.55 ? randRange(22, 68) : rRoll < 0.85 ? randRange(2.5, 6.2) : randRange(12, 26),
+        ry: rRoll < 0.55 ? randRange(12, 34) : rRoll < 0.85 ? randRange(2.0, 4.8) : randRange(5, 11),
+        rot: randRange(0, Math.PI),
+        kind: rRoll < 0.55 ? 'patch' : rRoll < 0.85 ? 'pebble' : 'crack',
+        alpha: rRoll < 0.55 ? randRange(0.06, 0.14) : randRange(0.14, 0.28),
+        shade: Math.random() < 0.5 ? 'dark' : 'light',
+      });
+    }
+
+    // Lingering / fading snow drifts for Christmas, Winter, Tundra & Mountains
+    const seasonTheme = getCurrentSeasonTheme();
+    const hasSnowDrifts =
+      seasonTheme.id === 'kerst' ||
+      seasonTheme.id === 'winter' ||
+      this.currentMap.id === 'tundra' ||
+      this.currentMap.id === 'mountains';
+    if (hasSnowDrifts) {
+      const driftCount = this.currentMap.id === 'tundra' ? 30 : seasonTheme.id === 'kerst' ? 24 : 18;
+      for (let i = 0; i < driftCount; i++) {
+        this.snowDrifts.push({
+          x: randRange(36, Math.max(72, this.worldW - 36)),
+          y: randRange(88, Math.max(120, this.worldH - 36)),
+          rx: randRange(28, 76),
+          ry: randRange(14, 38),
+          rot: randRange(-0.45, 0.45),
+          phase: Math.random() * Math.PI * 2,
+          speed: randRange(0.09, 0.19),
+        });
+      }
     }
 
     this.cage.x = this.worldW * 0.5;
@@ -586,6 +667,12 @@ export class MeerkatEngine {
     this.coopPlayers = [];
     this.gameMode = 'survival';
     this.isBotShowdown = false;
+    this.matchModifier = 'normal';
+    this.showdownTimeLimitMinutes = 0;
+    this.showdownTimeLeftSeconds = null;
+    this.duoPartnerName = null;
+    this.duoPartnerState = null;
+    this.duoDowned = false;
     this.survivalSeconds = 0;
     this.survivalScoreTick = 0;
     this.showdownOpponent = null;
@@ -635,16 +722,154 @@ export class MeerkatEngine {
     this.callbacks.onStateChange(this.state, this.getHudSnapshot());
   }
 
-  public startShowdownRun(mapId: MapId, opponentName: string, isHost: boolean): void {
+  public startDuoSurvivorRun(
+    mapId: MapId,
+    partnerName: string,
+    isHost: boolean,
+    modifier: MatchModifier = 'normal'
+  ): void {
+    this.sound.unlock();
+    this.sound.playStart();
+    this.isClubArena = false;
+    this.clubName = null;
+    this.coopPlayers = [];
+    this.gameMode = 'duo_survivor';
+    this.isBotShowdown = false;
+    this.matchModifier = modifier;
+    this.showdownTimeLimitMinutes = 0;
+    this.showdownTimeLeftSeconds = null;
+    this.showdownTargetRounds = 0;
+    this.showdownOpponent = null;
+    this.showdownOpponentName = null;
+    this.showdownWinner = null;
+    this.duoPartnerName = partnerName;
+    this.duoPartnerState = null;
+    this.duoDowned = false;
+    this.survivalSeconds = 0;
+    this.survivalScoreTick = 0;
+    this.currentMap = getMapById(mapId);
+    this.level = this.currentMap.startLevel;
+    this.worldW = Math.max(1620, Math.round(this.width * 1.52));
+    this.worldH = Math.max(1180, Math.round(this.height * 1.52));
+    this.buildScenery();
+
+    this.score = 0;
+    this.isNewRecord = false;
+    this.kills = 0;
+    this.combo = 1;
+    this.comboTimer = 0;
+    this.hitStopTimer = 0;
+    this.shakeIntensity = 0;
+    this.lastSavedAnimal = null;
+    this.justUnlockedMap = null;
+    this.justUnlockedHero = null;
+    this.levelRewardBananas = 0;
+    this.levelRewardSkinPoints = 0;
+
+    this.meerkat = this.createMeerkat();
+    if (modifier === 'extra_life') {
+      this.meerkat.maxHp += 2;
+      this.meerkat.hp = this.meerkat.maxHp;
+    }
+    this.meerkat.x = this.worldW * 0.5 + (isHost ? -64 : 64);
+    this.meerkat.y = this.worldH * 0.5;
+    this.cage = {
+      ...this.cage,
+      x: this.worldW * 0.5,
+      y: -900,
+      unlocked: true,
+      cageDropped: false,
+    };
+    this.enemies = [];
+    this.hazards = [];
+    this.projectiles = [];
+    this.slashes = [];
+    this.pickups = [];
+    this.particles = [];
+    this.texts = [];
+    this.keys.clear();
+    this.mouseDown = false;
+    this.clearPlayerStatuses();
+    this.sound.setBiome(this.currentMap.id);
+    this.seedAmbientMotes();
+    this.state = 'PLAYING';
+    this.startRound(1);
+    this.waveBanner = `Duo Survivor · Samen met ${partnerName}`;
+    this.waveBannerTimer = 3.0;
+    this.callbacks.onStateChange(this.state, this.getHudSnapshot());
+  }
+
+  public setDuoPartner(partner: ShowdownPlayerState | null): void {
+    this.duoPartnerState = partner;
+    if (this.gameMode !== 'duo_survivor') return;
+    if (!partner) {
+      this.coopPlayers = [];
+      return;
+    }
+    this.coopPlayers = [
+      {
+        uid: partner.uid,
+        displayName: partner.displayName,
+        heroId: partner.heroId,
+        outfitId: partner.outfitId,
+        x: partner.x,
+        y: partner.y,
+        angle: partner.angle,
+        score: partner.kos,
+        updatedAtMs: partner.updatedAtMs,
+      },
+    ];
+    if (this.duoDowned && partner.hp <= 0 && this.state === 'PLAYING') {
+      this.state = 'GAME_OVER';
+      this.sound.playGameOver();
+      this.callbacks.onGameOver(this.getHudSnapshot());
+    }
+  }
+
+  public getLocalDuoState(uid: string): ShowdownPlayerState | null {
+    if (this.gameMode !== 'duo_survivor' || this.state !== 'PLAYING') return null;
+    return {
+      uid,
+      displayName: this.progress.displayName || 'Speler',
+      heroId: this.getActiveHero().id,
+      outfitId: this.progress.equippedOutfit,
+      x: this.meerkat.x,
+      y: this.meerkat.y,
+      angle: this.meerkat.angle,
+      hp: Math.max(0, Math.round(this.meerkat.hp)),
+      maxHp: this.meerkat.maxHp,
+      kos: Math.min(20, this.round),
+      attacking: this.meerkat.attackAnimTimer > 0.04,
+      updatedAtMs: Date.now(),
+    };
+  }
+
+  public startShowdownRun(
+    mapId: MapId,
+    opponentName: string,
+    isHost: boolean,
+    rules?: Partial<ShowdownRules>
+  ): void {
     this.sound.unlock();
     this.sound.playStart();
 
     const map = getMapById(mapId);
+    const timeMins = Math.max(0, Math.min(30, Math.floor(rules?.timeLimitMinutes ?? 0)));
+    const targetRounds = Math.max(0, Math.min(15, Math.floor(rules?.targetRounds ?? 3)));
+    const modifier: MatchModifier = rules?.modifier ?? 'normal';
+
     this.isClubArena = false;
     this.clubName = null;
     this.coopPlayers = [];
+    this.duoPartnerName = null;
+    this.duoPartnerState = null;
+    this.duoDowned = false;
     this.gameMode = 'showdown';
     this.isBotShowdown = false;
+    this.matchModifier = modifier;
+    this.showdownTimeLimitMinutes = timeMins;
+    this.showdownTimeLeftSeconds = timeMins > 0 ? timeMins * 60 : null;
+    this.showdownTargetRounds = targetRounds;
     this.showdownIsHost = isHost;
     this.showdownOpponentName = opponentName;
     this.showdownOpponent = null;
@@ -668,9 +893,10 @@ export class MeerkatEngine {
     this.texts = [];
     this.buildScenery();
 
+    const maxHp = modifier === 'extra_life' ? 150 : 100;
     this.meerkat = this.createMeerkat();
-    this.meerkat.maxHp = 100;
-    this.meerkat.hp = 100;
+    this.meerkat.maxHp = maxHp;
+    this.meerkat.hp = maxHp;
     this.meerkat.x = isHost ? 260 : this.worldW - 260;
     this.meerkat.y = this.worldH * 0.5;
     this.meerkat.angle = isHost ? 0 : Math.PI;
@@ -690,19 +916,33 @@ export class MeerkatEngine {
     this.callbacks.onStateChange(this.state, this.getHudSnapshot());
   }
 
-  public startBotShowdownRun(mapId: MapId, playerSkillRating: number): void {
+  public startBotShowdownRun(
+    mapId: MapId,
+    playerSkillRating: number,
+    rules?: Partial<ShowdownRules>
+  ): void {
     this.sound.unlock();
     this.sound.playStart();
 
     const map = getMapById(mapId);
     const botLoadout = pickRandomBotLoadout();
     const clampedSkill = clamp(playerSkillRating, 0.35, 1.45);
+    const timeMins = Math.max(0, Math.min(30, Math.floor(rules?.timeLimitMinutes ?? 2)));
+    const targetRounds = Math.max(0, Math.min(15, Math.floor(rules?.targetRounds ?? 3)));
+    const modifier: MatchModifier = rules?.modifier ?? 'normal';
 
     this.isClubArena = false;
     this.clubName = null;
     this.coopPlayers = [];
+    this.duoPartnerName = null;
+    this.duoPartnerState = null;
+    this.duoDowned = false;
     this.gameMode = 'showdown';
     this.isBotShowdown = true;
+    this.matchModifier = modifier;
+    this.showdownTimeLimitMinutes = timeMins;
+    this.showdownTimeLeftSeconds = timeMins > 0 ? timeMins * 60 : null;
+    this.showdownTargetRounds = targetRounds;
     this.showdownBotSkill = clampedSkill;
     this.showdownBotAttackCd = 0.9;
     this.showdownBotStrafeTimer = 1.2;
@@ -733,15 +973,17 @@ export class MeerkatEngine {
     this.seedAmbientMotes();
     this.buildScenery();
 
+    const maxHp = modifier === 'extra_life' ? 150 : 100;
     this.meerkat = this.createMeerkat();
-    this.meerkat.maxHp = 100;
-    this.meerkat.hp = 100;
+    this.meerkat.maxHp = maxHp;
+    this.meerkat.hp = maxHp;
     this.meerkat.x = 260;
     this.meerkat.y = this.worldH * 0.5;
     this.meerkat.angle = 0;
     this.meerkat.invulnTimer = 0.8;
 
-    const botMaxHp = Math.round(clamp(70 + clampedSkill * 40, 75, 130));
+    const baseBotMaxHp = Math.round(clamp(70 + clampedSkill * 40, 75, 130));
+    const botMaxHp = modifier === 'extra_life' ? baseBotMaxHp + 45 : baseBotMaxHp;
     this.showdownOpponent = {
       uid: 'showdown_bot',
       displayName: 'BOT',
@@ -774,10 +1016,10 @@ export class MeerkatEngine {
   public setShowdownOpponent(opp: ShowdownPlayerState | null): void {
     if (opp && opp.hp <= 0 && !this.showdownOppWasZero && this.gameMode === 'showdown' && !this.showdownWinner) {
       this.showdownOppWasZero = true;
-      this.showdownMyKos = Math.min(3, this.showdownMyKos + 1);
+      this.showdownMyKos = Math.min(20, this.showdownMyKos + 1);
       this.sound.playWaveClear();
       this.spawnText(opp.x, opp.y - 36, 'KO! +1 punt', '#FDE047', 1.35);
-      if (this.showdownMyKos >= 3) {
+      if (this.showdownTargetRounds > 0 && this.showdownMyKos >= this.showdownTargetRounds) {
         this.showdownWinner = this.progress.displayName || 'Jij';
         this.waveBanner = `Overwinning! Jij wint 1v1!`;
         this.waveBannerTimer = 5;
@@ -963,11 +1205,20 @@ export class MeerkatEngine {
     this.slashes = [];
     this.clearPlayerStatuses();
 
+    const isSurvMode = this.gameMode === 'survival' || this.gameMode === 'duo_survivor';
     const isBossFight =
-      this.gameMode !== 'survival' &&
+      !isSurvMode &&
       this.cage.animal.isBossLevel &&
       roundNum === ROUNDS_PER_ANIMAL;
-    if (this.gameMode === 'survival') {
+    if (this.gameMode === 'duo_survivor') {
+      this.waveBanner = `Duo Survivor · Golf ${roundNum}`;
+      if (this.duoDowned) {
+        this.duoDowned = false;
+        this.meerkat.hp = Math.max(2, Math.ceil(this.meerkat.maxHp * 0.5));
+        this.meerkat.invulnTimer = 1.6;
+        this.spawnText(this.meerkat.x, this.meerkat.y - 36, 'Weer op de been!', '#86EFAC', 1.25);
+      }
+    } else if (this.gameMode === 'survival') {
       this.waveBanner = `Overleving · Golf ${roundNum}`;
     } else if (isBossFight) {
       this.waveBanner = `Eindbaas · ${this.currentMap.bossName}`;
@@ -1046,27 +1297,34 @@ export class MeerkatEngine {
     this.progress.bananas += reward;
     this.progress.skinPoints = (this.progress.skinPoints ?? 0) + spReward;
 
-    // Save checkpoint at the rescued animal so Game Over respawns right here!
-    this.progress.lastCheckpointLevel = Math.max(1, this.level);
+    // Only Story mode advances saved story checkpoint, highestLevel, and map/hero unlocks.
+    if (this.gameMode === 'story' && !this.isClubArena) {
+      this.progress.lastCheckpointLevel = Math.max(1, this.progress.lastCheckpointLevel ?? 1, this.level);
 
-    // Check if clearing this level unlocks a NEW MAP and NEW PLAYABLE HERO!
-    const nextLevel = this.level + 1;
-    const prevHighest = this.progress.highestLevel;
-    if (nextLevel > this.progress.highestLevel) {
-      this.progress.highestLevel = nextLevel;
-    }
+      const nextLevel = this.level + 1;
+      const prevHighest = this.progress.highestLevel;
+      if (nextLevel > this.progress.highestLevel) {
+        this.progress.highestLevel = nextLevel;
+      }
 
-    const thisMap = getMapForLevel(this.level);
-    const nextMap = getMapForLevel(nextLevel);
-    if (nextMap.id !== thisMap.id && prevHighest < nextMap.startLevel) {
-      this.justUnlockedMap = nextMap;
-      this.justUnlockedHero = getHeroForMap(nextMap.id);
-      this.cutsceneText = `${this.cage.animal.name} gered! Nieuwe map: ${nextMap.name}!`;
+      const thisMap = getMapForLevel(this.level);
+      const nextMap = getMapForLevel(nextLevel);
+      if (nextMap.id !== thisMap.id && prevHighest < nextMap.startLevel) {
+        this.justUnlockedMap = nextMap;
+        this.justUnlockedHero = getHeroForMap(nextMap.id);
+        this.cutsceneText = `${this.cage.animal.name} gered! Nieuwe map: ${nextMap.name}!`;
+      } else {
+        this.justUnlockedMap = null;
+        this.justUnlockedHero = null;
+        this.cutsceneText = this.cage.animal.isBossLevel
+          ? `Eindbaas verslagen! ${this.cage.animal.name} is vrij!`
+          : `${this.cage.animal.name} is bevrijd!`;
+      }
     } else {
       this.justUnlockedMap = null;
       this.justUnlockedHero = null;
       this.cutsceneText = this.cage.animal.isBossLevel
-        ? `Eindbaas verslagen! ${this.cage.animal.name} is vrij!`
+        ? `Arena-baas verslagen! ${this.cage.animal.name} is vrij!`
         : `${this.cage.animal.name} is bevrijd!`;
     }
 
@@ -1169,9 +1427,14 @@ export class MeerkatEngine {
     this.keys.clear();
     this.mouseDown = false;
     this.footprints = [];
+    this.reindeerTracks = [];
     this.swingHitIds.clear();
     this.waveBanner = null;
     this.cutsceneText = null;
+    const storyLevel = Math.min(130, Math.max(1, this.progress.highestLevel, this.progress.lastCheckpointLevel ?? 1));
+    this.level = storyLevel;
+    this.currentMap = getMapForLevel(storyLevel);
+    this.sound.setBiome(this.currentMap.id);
     this.meerkat = this.createMeerkat();
     this.seedTitleShowcase();
     this.emitHud();
@@ -1586,7 +1849,7 @@ export class MeerkatEngine {
       }
     }
 
-    if (this.gameMode === 'survival') {
+    if (this.gameMode === 'survival' || this.gameMode === 'duo_survivor') {
       this.survivalSeconds += dt;
       this.survivalScoreTick += dt;
       if (this.survivalScoreTick >= 1) {
@@ -1599,6 +1862,33 @@ export class MeerkatEngine {
       // 1v1 Showdown duel update (either real friend OR explicitly labeled adaptive BOT)
       this.showdownHitCooldown = Math.max(0, this.showdownHitCooldown - dt);
       this.showdownBotHitFlash = Math.max(0, this.showdownBotHitFlash - dt);
+
+      if (this.showdownTimeLeftSeconds !== null && !this.showdownWinner) {
+        this.showdownTimeLeftSeconds = Math.max(0, this.showdownTimeLeftSeconds - dt);
+        if (this.showdownTimeLeftSeconds <= 0) {
+          if (this.showdownMyKos > this.showdownOppKos) {
+            this.showdownWinner = this.progress.displayName || 'Jij';
+          } else if (this.showdownOppKos > this.showdownMyKos) {
+            this.showdownWinner = this.isBotShowdown
+              ? 'BOT'
+              : this.showdownOpponentName || 'Tegenstander';
+          } else if (this.showdownOpponent && this.meerkat.hp > this.showdownOpponent.hp) {
+            this.showdownWinner = this.progress.displayName || 'Jij';
+          } else if (this.showdownOpponent && this.showdownOpponent.hp > this.meerkat.hp) {
+            this.showdownWinner = this.isBotShowdown
+              ? 'BOT'
+              : this.showdownOpponentName || 'Tegenstander';
+          } else {
+            this.showdownWinner = 'Gelijkspel';
+          }
+          this.waveBanner =
+            this.showdownWinner === 'Gelijkspel'
+              ? 'Tijd om! Gelijkspel!'
+              : `Tijd om! ${this.showdownWinner} wint!`;
+          this.waveBannerTimer = 5;
+          this.emitHud();
+        }
+      }
 
       if (this.showdownRespawnTimer > 0) {
         this.showdownRespawnTimer -= dt;
@@ -1669,10 +1959,10 @@ export class MeerkatEngine {
               this.sound.playPlayerHurt();
               this.spawnText(this.meerkat.x, this.meerkat.y - 32, `-${botDmg}`, '#F87171', 1.1);
               if (this.meerkat.hp <= 0) {
-                this.showdownOppKos = Math.min(3, this.showdownOppKos + 1);
+                this.showdownOppKos = Math.min(20, this.showdownOppKos + 1);
                 bot.kos = this.showdownOppKos;
                 this.spawnText(this.meerkat.x, this.meerkat.y - 44, 'Neer!', '#FCA5A5', 1.3);
-                if (this.showdownOppKos >= 3) {
+                if (this.showdownTargetRounds > 0 && this.showdownOppKos >= this.showdownTargetRounds) {
                   this.showdownWinner = 'BOT';
                   this.waveBanner = 'BOT wint het duel!';
                   this.waveBannerTimer = 5;
@@ -1690,7 +1980,7 @@ export class MeerkatEngine {
           const hitDist = dist(this.meerkat.x, this.meerkat.y, opp.x, opp.y);
           if (hitDist < 104) {
             this.showdownHitCooldown = 0.42;
-            const dmg = 20;
+            const dmg = this.matchModifier === 'power' ? 32 : 20;
             this.meerkat.hp = Math.max(0, this.meerkat.hp - dmg);
             const pushAng = Math.atan2(this.meerkat.y - opp.y, this.meerkat.x - opp.x);
             this.meerkat.vx += Math.cos(pushAng) * 165;
@@ -1717,9 +2007,9 @@ export class MeerkatEngine {
             }
             this.spawnText(this.meerkat.x, this.meerkat.y - 32, `-${dmg}`, '#F87171', 1.1);
             if (this.meerkat.hp <= 0) {
-              this.showdownOppKos = Math.min(3, this.showdownOppKos + 1);
+              this.showdownOppKos = Math.min(20, this.showdownOppKos + 1);
               this.spawnText(this.meerkat.x, this.meerkat.y - 44, 'Neer!', '#FCA5A5', 1.3);
-              if (this.showdownOppKos >= 3) {
+              if (this.showdownTargetRounds > 0 && this.showdownOppKos >= this.showdownTargetRounds) {
                 this.showdownWinner = opp.displayName;
                 this.waveBanner = `${opp.displayName} wint het duel!`;
                 this.waveBannerTimer = 5;
@@ -1732,10 +2022,14 @@ export class MeerkatEngine {
         }
       }
     } else if (this.enemies.length === 0) {
-      if (this.gameMode === 'survival' || this.round < ROUNDS_PER_ANIMAL) {
+      if (
+        this.gameMode === 'survival' ||
+        this.gameMode === 'duo_survivor' ||
+        this.round < ROUNDS_PER_ANIMAL
+      ) {
         if (this.roundPauseTimer <= 0) {
           this.roundPauseTimer = 1.65;
-          if (this.gameMode !== 'survival') {
+          if (this.gameMode !== 'survival' && this.gameMode !== 'duo_survivor') {
             this.cage.wobble = 1.0;
             this.cage.barsRemaining = Math.max(2, 5 - this.round);
           }
@@ -1759,7 +2053,7 @@ export class MeerkatEngine {
         } else {
           this.roundPauseTimer -= dt;
           if (this.roundPauseTimer <= 0) {
-            if (this.gameMode === 'survival') {
+            if (this.gameMode === 'survival' || this.gameMode === 'duo_survivor') {
               this.level = Math.min(130, this.level + (this.round % 2 === 0 ? 1 : 0));
             }
             this.startRound(this.round + 1);
@@ -2242,13 +2536,16 @@ export class MeerkatEngine {
         m.specialKind === 'wave_dash' ||
         m.specialKind === 'bamboo_roll' ||
         m.specialKind === 'shadow_dash' ||
-        m.specialKind === 'crystal_dash'
+        m.specialKind === 'crystal_dash' ||
+        m.specialKind === 'antler_charge'
       ) {
         const dashSpeed =
           m.specialKind === 'crystal_dash'
             ? 740
             : m.specialKind === 'shadow_dash'
             ? 720
+            : m.specialKind === 'antler_charge'
+            ? 700
             : m.specialKind === 'wave_dash'
             ? 650
             : 600;
@@ -2258,17 +2555,49 @@ export class MeerkatEngine {
         m.y = clamp(m.y + m.vy * dt, m.radius + 78, this.worldH - m.radius - 18);
         this.resolveObstacleCollision(m);
         const dmg =
-          (m.specialKind === 'bamboo_roll' ? 3.2 : m.specialKind === 'crystal_dash' ? 3.0 : 2.4) +
+          (m.specialKind === 'bamboo_roll'
+            ? 3.2
+            : m.specialKind === 'antler_charge'
+            ? 3.6
+            : m.specialKind === 'crystal_dash'
+            ? 3.0
+            : 2.4) +
           getWeaponById(this.progress.equippedWeapon).damage +
           Math.floor(this.progress.digLevel * 0.7);
         for (let i = this.enemies.length - 1; i >= 0; i--) {
           const e = this.enemies[i];
-          if (!m.specialHitIds.has(e.id) && dist(m.x, m.y, e.x, e.y) < m.radius + e.radius + 26) {
+          if (!m.specialHitIds.has(e.id) && dist(m.x, m.y, e.x, e.y) < m.radius + e.radius + (m.specialKind === 'antler_charge' ? 32 : 26)) {
             m.specialHitIds.add(e.id);
             if (m.specialKind === 'crystal_dash') {
               e.frozenTimer = Math.max(e.frozenTimer, e.isMegaBoss ? 0.6 : 1.1);
             }
-            this.hitEnemy(i, dmg, m.angle, m.specialKind === 'bamboo_roll' ? 300 : 230, 0.45);
+            this.hitEnemy(
+              i,
+              dmg,
+              m.angle,
+              m.specialKind === 'antler_charge' ? 390 : m.specialKind === 'bamboo_roll' ? 300 : 230,
+              m.specialKind === 'antler_charge' ? 0.65 : 0.45
+            );
+          }
+        }
+        if (m.specialKind === 'antler_charge') {
+          this.reindeerTrackTimer -= dt;
+          if (this.reindeerTrackTimer <= 0) {
+            this.reindeerTrackTimer = 0.055;
+            this.footstepSide = this.footstepSide === 1 ? -1 : 1;
+            const ang = Math.atan2(m.vy, m.vx);
+            this.reindeerTracks.push({
+              x: m.x - Math.sin(ang) * this.footstepSide * 7,
+              y: m.y + Math.cos(ang) * this.footstepSide * 7,
+              angle: ang,
+              life: 4.8,
+              maxLife: 4.8,
+              tickTimer: 0.15,
+              side: this.footstepSide,
+            });
+            if (this.reindeerTracks.length > 48) {
+              this.reindeerTracks.splice(0, this.reindeerTracks.length - 48);
+            }
           }
         }
         if (Math.random() < 0.85) {
@@ -2283,7 +2612,11 @@ export class MeerkatEngine {
             life: 0.28,
             maxLife: 0.28,
             color:
-              m.specialKind === 'crystal_dash'
+              m.specialKind === 'antler_charge'
+                ? Math.random() < 0.5
+                  ? '#EF4444'
+                  : '#FDE047'
+                : m.specialKind === 'crystal_dash'
                 ? '#7CE8FF'
                 : m.specialKind === 'wave_dash'
                 ? '#56E0F5'
@@ -2319,8 +2652,23 @@ export class MeerkatEngine {
     }
 
     const heroUp = getHeroUpgradeBonuses(this.progress, hero.id);
-    const maxSpeed = (isFrenzy ? 335 : 275) * bootsMult * (hero.moveSpeedMult + heroUp.speedBonus) * statusSpeedMult;
-    const accel = (isFrenzy ? 1750 : 1450) * bootsMult * (hero.moveSpeedMult + heroUp.speedBonus) * statusSpeedMult;
+    const modSpeedMult =
+      (this.gameMode === 'showdown' || this.gameMode === 'duo_survivor') &&
+      this.matchModifier === 'turbo'
+        ? 1.32
+        : 1;
+    const maxSpeed =
+      (isFrenzy ? 335 : 275) *
+      bootsMult *
+      (hero.moveSpeedMult + heroUp.speedBonus) *
+      statusSpeedMult *
+      modSpeedMult;
+    const accel =
+      (isFrenzy ? 1750 : 1450) *
+      bootsMult *
+      (hero.moveSpeedMult + heroUp.speedBonus) *
+      statusSpeedMult *
+      modSpeedMult;
     const drag = this.currentMap.id === 'tundra' ? 3.2 : 8.5;
 
     if (mLen > 0.01) {
@@ -2381,6 +2729,27 @@ export class MeerkatEngine {
       });
       if (this.footprints.length > 56) {
         this.footprints.splice(0, this.footprints.length - 56);
+      }
+      if (hero.id === 'rudolph') {
+        this.reindeerTracks.push({
+          x: m.x + backX + perpX,
+          y: m.y + backY + perpY,
+          angle: moveAngle,
+          life: 4.4,
+          maxLife: 4.4,
+          tickTimer: 0.2,
+          side: this.footstepSide,
+        });
+        if (this.reindeerTracks.length > 48) {
+          this.reindeerTracks.splice(0, this.reindeerTracks.length - 48);
+        }
+      }
+    }
+    if (hero.id === 'rudolph' && speed > 65) {
+      this.reindeerBellTimer -= dt;
+      if (this.reindeerBellTimer <= 0) {
+        this.reindeerBellTimer = 0.78;
+        this.sound.playJingleBells(true);
       }
     }
     if (speed > 45 && m.dustTimer <= 0) {
@@ -2656,6 +3025,40 @@ export class MeerkatEngine {
         });
       });
       this.spawnText(m.x, m.y - 26, 'Kristalsprong!', '#C4F7FF', 1.15);
+    } else if (hero.id === 'rudolph') {
+      m.specialKind = 'antler_charge';
+      m.burrowTimer = 0.28;
+      m.invulnTimer = Math.max(m.invulnTimer, 0.45);
+      this.reindeerTrackTimer = 0;
+      this.sound.playJingleBells(false);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 7.5);
+      this.particles.push({
+        x: m.x,
+        y: m.y,
+        vx: 0,
+        vy: 0,
+        radius: 14,
+        grow: 230,
+        alpha: 0.9,
+        life: 0.34,
+        maxLife: 0.34,
+        color: '#EF4444',
+        kind: 'ring',
+        rotation: 0,
+        rotSpeed: 0,
+      });
+      this.slashes.push({
+        x: m.x,
+        y: m.y,
+        angle: Math.atan2(m.burrowDirY, m.burrowDirX),
+        radius: 82,
+        arc: Math.PI * 1.15,
+        life: 0.22,
+        maxLife: 0.22,
+        color: '#FDE047',
+        isSweep: true,
+      });
+      this.spawnText(m.x, m.y - 26, 'Hoornmep!', '#FDE047', 1.18);
     }
   }
 
@@ -2707,7 +3110,17 @@ export class MeerkatEngine {
     m.attackSwingDir *= -1;
 
     const reflexMult = Math.max(0.78, 1 - (this.progress.reflexLevel ?? 0) * 0.055);
-    m.attackCooldown = (isFrenzy ? 0.19 : isSweep ? 0.32 : 0.24) * weapon.cooldownMult * hero.cooldownMult * reflexMult;
+    const modCdMult =
+      (this.gameMode === 'showdown' || this.gameMode === 'duo_survivor') &&
+      this.matchModifier === 'turbo'
+        ? 0.78
+        : 1;
+    m.attackCooldown =
+      (isFrenzy ? 0.19 : isSweep ? 0.32 : 0.24) *
+      weapon.cooldownMult *
+      hero.cooldownMult *
+      reflexMult *
+      modCdMult;
     m.attackAnimTimer = 0.17;
     m.attackArcAngle = m.aimAngle;
     m.angle = lerpAngle(m.angle, m.aimAngle, 0.72);
@@ -2721,7 +3134,12 @@ export class MeerkatEngine {
     const baseDmg = weapon.damage + hero.damageBonus + heroUp.damageBonus + (isSweep ? 0.75 : 0);
     const critChance = (this.progress.critLevel ?? 0) * 0.05;
     const isCrit = critChance > 0 && Math.random() < critChance;
-    const damage = (isFrenzy ? baseDmg + 0.75 : baseDmg) * (isCrit ? 1.45 : 1);
+    const modDmgMult =
+      (this.gameMode === 'showdown' || this.gameMode === 'duo_survivor') &&
+      this.matchModifier === 'power'
+        ? 1.65
+        : 1;
+    const damage = (isFrenzy ? baseDmg + 0.75 : baseDmg) * (isCrit ? 1.45 : 1) * modDmgMult;
     if (isCrit) {
       this.spawnText(m.x + Math.cos(m.aimAngle) * 28, m.y + Math.sin(m.aimAngle) * 28 - 18, 'KRITIEK!', '#FFE14D', 0.92);
     }
@@ -2734,7 +3152,17 @@ export class MeerkatEngine {
       arc: arcHalf * 2,
       life: 0.18,
       maxLife: 0.18,
-      color: isFrenzy ? '#E84A2F' : hero.id === 'polar_bear' ? '#A8E6FF' : isSweep ? '#F2B84B' : weapon.slashColor,
+      color: isFrenzy
+        ? '#E84A2F'
+        : hero.id === 'rudolph'
+        ? isSweep
+          ? '#FDE047'
+          : '#EF4444'
+        : hero.id === 'polar_bear'
+        ? '#A8E6FF'
+        : isSweep
+        ? '#F2B84B'
+        : weapon.slashColor,
       isSweep,
     });
 
@@ -2754,14 +3182,26 @@ export class MeerkatEngine {
       });
     }
 
-    this.sound.playSlash(isSweep || weapon.id === 'gold_sword' || hero.id === 'polar_bear');
+    this.sound.playSlash(isSweep || weapon.id === 'gold_sword' || hero.id === 'polar_bear' || hero.id === 'rudolph');
+    if (hero.id === 'rudolph') {
+      this.sound.playJingleBells(true);
+      this.reindeerTracks.push({
+        x: m.x + Math.cos(m.aimAngle) * 28,
+        y: m.y + Math.sin(m.aimAngle) * 28,
+        angle: m.aimAngle,
+        life: 4.5,
+        maxLife: 4.5,
+        tickTimer: 0.2,
+        side: 1,
+      });
+    }
 
     this.swingHitIds.clear();
     this.swingActiveDamage = damage;
     this.swingActiveReach = reach;
     this.swingActiveArcHalf = arcHalf;
     this.swingActiveIsSweep = isSweep;
-    this.swingActiveKnock = hero.id === 'polar_bear' ? 360 : isSweep ? 290 : 185;
+    this.swingActiveKnock = hero.id === 'polar_bear' ? 360 : hero.id === 'rudolph' ? 315 : isSweep ? 290 : 185;
     this.swingActiveStun = (isSweep ? 0.34 : 0.18) + (weapon.effect === 'stun' ? 0.45 : 0);
     this.swingActiveAngle = m.aimAngle;
     this.swingActivePoison = weapon.effect === 'poison' || hero.id === 'crocodile';
@@ -2851,10 +3291,10 @@ export class MeerkatEngine {
             opp.y = clamp(opp.y + Math.sin(ang) * 28, 98, this.worldH - 48);
             this.spawnText(opp.x, opp.y - 34, `-${hitDmg}`, '#FDE047', 1.15);
             if (opp.hp <= 0) {
-              this.showdownMyKos = Math.min(3, this.showdownMyKos + 1);
+              this.showdownMyKos = Math.min(20, this.showdownMyKos + 1);
               this.sound.playWaveClear();
               this.spawnText(opp.x, opp.y - 46, 'KO! +1 punt', '#86EFAC', 1.35);
-              if (this.showdownMyKos >= 3) {
+              if (this.showdownTargetRounds > 0 && this.showdownMyKos >= this.showdownTargetRounds) {
                 this.showdownWinner = this.progress.displayName || 'Jij';
                 this.waveBanner = 'Overwinning! Jij verslaat de BOT!';
                 this.waveBannerTimer = 5;
@@ -2948,6 +3388,41 @@ export class MeerkatEngine {
         this.footprints.splice(i, 1);
       }
     }
+
+    for (let i = this.reindeerTracks.length - 1; i >= 0; i--) {
+      const tr = this.reindeerTracks[i];
+      tr.life -= dt;
+      tr.tickTimer -= dt;
+      if (tr.life <= 0) {
+        this.reindeerTracks.splice(i, 1);
+        continue;
+      }
+      if (tr.tickTimer <= 0) {
+        tr.tickTimer = 0.55;
+        for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+          const e = this.enemies[ei];
+          if (dist(tr.x, tr.y, e.x, e.y) < e.radius + 18) {
+            this.hitEnemy(ei, 1.2, tr.angle, 35, 0.08);
+            this.particles.push({
+              x: e.x + randRange(-6, 6),
+              y: e.y + randRange(-6, 6),
+              vx: randRange(-24, 24),
+              vy: randRange(-28, -8),
+              radius: 3.2,
+              grow: -3,
+              alpha: 0.85,
+              life: 0.25,
+              maxLife: 0.25,
+              color: '#FDE047',
+              kind: 'circle',
+              rotation: 0,
+              rotSpeed: 0,
+            });
+            break;
+          }
+        }
+      }
+    }
   }
 
   private drawFootprints(ctx: CanvasRenderingContext2D): void {
@@ -2970,6 +3445,32 @@ export class MeerkatEngine {
       ctx.arc(fp.size * 0.55, -fp.size * 0.32, tr, 0, Math.PI * 2);
       ctx.arc(fp.size * 0.68, 0, tr * 1.05, 0, Math.PI * 2);
       ctx.arc(fp.size * 0.55, fp.size * 0.32, tr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawReindeerTracks(ctx: CanvasRenderingContext2D): void {
+    if (this.reindeerTracks.length === 0) return;
+    ctx.save();
+    for (const tr of this.reindeerTracks) {
+      const alpha = clamp(tr.life / tr.maxLife, 0, 1);
+      ctx.save();
+      ctx.translate(tr.x, tr.y);
+      ctx.rotate(tr.angle);
+      // Soft glowing gold-crimson frost halo
+      ctx.globalAlpha = alpha * 0.34;
+      ctx.fillStyle = tr.side === 1 ? '#FDE047' : '#FCA5A5';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Crisp cloven reindeer hoofprint
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillStyle = '#FFF7C2';
+      ctx.beginPath();
+      ctx.ellipse(2, -2.5, 4.6, 2.1, -0.18, 0, Math.PI * 2);
+      ctx.ellipse(2, 2.5, 4.6, 2.1, 0.18, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -3472,9 +3973,20 @@ export class MeerkatEngine {
     this.sound.playPlayerHurt();
 
     if (m.hp <= 0) {
-      this.state = 'GAME_OVER';
-      this.sound.playGameOver();
-      this.callbacks.onGameOver(this.getHudSnapshot());
+      if (
+        this.gameMode === 'duo_survivor' &&
+        this.duoPartnerState &&
+        this.duoPartnerState.hp > 0
+      ) {
+        this.duoDowned = true;
+        m.hp = 0;
+        this.spawnText(m.x, m.y - 36, 'Neer! Wacht op volgende golf…', '#FCA5A5', 1.2);
+        this.emitHud();
+      } else {
+        this.state = 'GAME_OVER';
+        this.sound.playGameOver();
+        this.callbacks.onGameOver(this.getHudSnapshot());
+      }
     } else {
       this.emitHud();
     }
@@ -3691,7 +4203,7 @@ export class MeerkatEngine {
       heroId: hero.id,
       heroName: hero.name,
       heroSpecialName: hero.specialName,
-      unlockedHeroes: getUnlockedHeroes(this.progress.highestLevel),
+      unlockedHeroes: getUnlockedHeroes(this.progress.highestLevel, this.progress.ownedSpecialHeroes),
       waveBanner: this.waveBanner,
       hp: Math.max(0, this.meerkat.hp),
       maxHp: this.meerkat.maxHp,
@@ -3726,6 +4238,14 @@ export class MeerkatEngine {
       showdownWinner: this.showdownWinner,
       isBotShowdown: this.isBotShowdown,
       showdownBotSkill: this.showdownBotSkill,
+      showdownTimeLeftSeconds:
+        this.showdownTimeLeftSeconds !== null ? Math.ceil(this.showdownTimeLeftSeconds) : null,
+      showdownTargetRounds: this.showdownTargetRounds,
+      showdownModifier: this.matchModifier,
+      duoPartnerName: this.duoPartnerName,
+      duoPartnerHp: this.duoPartnerState?.hp ?? 0,
+      duoPartnerMaxHp: this.duoPartnerState?.maxHp ?? 0,
+      duoPartnerDown: Boolean(this.duoPartnerState && this.duoPartnerState.hp <= 0),
       survivalSeconds: Math.floor(this.survivalSeconds),
     };
   }
@@ -3753,6 +4273,7 @@ export class MeerkatEngine {
 
     this.drawBiomeGround(ctx);
     this.drawFootprints(ctx);
+    this.drawReindeerTracks(ctx);
     this.drawHazards(ctx);
     this.drawBurrows(ctx);
     this.drawRescueCage(ctx);
@@ -3816,6 +4337,73 @@ export class MeerkatEngine {
       ctx.stroke();
     }
     ctx.restore();
+
+    // Rich ground structure: organic dirt/stone patches, pebbles & micro-cracks
+    if (this.groundPatches.length > 0) {
+      ctx.save();
+      for (const p of this.groundPatches) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = p.alpha;
+        if (p.kind === 'patch') {
+          ctx.fillStyle = p.shade === 'dark' ? '#1c1208' : '#fff5e0';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.kind === 'pebble') {
+          ctx.fillStyle = p.shade === 'dark' ? '#2c221a' : '#d6cab8';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = p.alpha * 0.45;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(-p.rx * 0.25, -p.ry * 0.28, p.rx * 0.35, p.ry * 0.3, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = p.shade === 'dark' ? '#1e140c' : '#efe3cc';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(-p.rx * 0.5, 0);
+          ctx.quadraticCurveTo(0, p.ry * 0.45, p.rx * 0.5, -p.ry * 0.2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Lingering & gently disappearing snow patches during Christmas/Winter/Tundra/Mountains
+    if (this.snowDrifts.length > 0) {
+      ctx.save();
+      for (const sd of this.snowDrifts) {
+        const wave = Math.sin(this.elapsed * sd.speed + sd.phase);
+        // Lingers near full opacity on the ground, then melts/disappears and comes back gently
+        const snowAlpha = clamp((wave + 0.38) * 0.92, 0, 0.78);
+        if (snowAlpha <= 0.02) continue;
+        ctx.save();
+        ctx.translate(sd.x, sd.y);
+        ctx.rotate(sd.rot);
+        ctx.globalAlpha = snowAlpha * 0.32;
+        ctx.fillStyle = '#bcd7ec';
+        ctx.beginPath();
+        ctx.ellipse(2, 3, sd.rx * 1.03, sd.ry * 1.04, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = snowAlpha;
+        ctx.fillStyle = '#f1f7fc';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sd.rx, sd.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = snowAlpha * 0.85;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(-sd.rx * 0.14, -sd.ry * 0.18, sd.rx * 0.62, sd.ry * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
 
     for (const g of this.grassTufts) {
       const sway = Math.sin(this.elapsed * 2 + g.phase) * 0.08;
@@ -3998,7 +4586,12 @@ export class MeerkatEngine {
   }
 
   private drawRescueCage(ctx: CanvasRenderingContext2D): void {
-    if (this.gameMode === 'survival' || this.gameMode === 'showdown') return;
+    if (
+      this.gameMode === 'survival' ||
+      this.gameMode === 'duo_survivor' ||
+      this.gameMode === 'showdown'
+    )
+      return;
     const c = this.cage;
     ctx.save();
     ctx.translate(c.x, c.y);
@@ -5162,14 +5755,18 @@ export class MeerkatEngine {
       return;
     }
 
-    if (!this.isClubArena || this.coopPlayers.length === 0) return;
+    if ((!this.isClubArena && this.gameMode !== 'duo_survivor') || this.coopPlayers.length === 0)
+      return;
     for (const mate of this.coopPlayers) {
       ctx.save();
       ctx.translate(mate.x, mate.y);
 
-      // Soft cyan co-op ring beneath clubmate
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
-      ctx.lineWidth = 2.5;
+      // Soft emerald (Duo Survivor) or cyan (Club) co-op ring beneath teammate
+      ctx.strokeStyle =
+        this.gameMode === 'duo_survivor'
+          ? 'rgba(52, 211, 153, 0.88)'
+          : 'rgba(56, 189, 248, 0.78)';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.stroke();

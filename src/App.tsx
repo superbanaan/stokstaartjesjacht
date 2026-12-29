@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { ClubsModal } from './components/ClubsModal';
+import { DailyPollModal } from './components/DailyPollModal';
 import { FriendsModal } from './components/FriendsModal';
 import { GameHud } from './components/GameHud';
 import { GameOverOverlay } from './components/GameOverOverlay';
 import { HeroUpgradesPanel } from './components/HeroUpgradesPanel';
 import { LeaderboardModal, LeaderboardTab } from './components/LeaderboardModal';
 import { LevelClearOverlay } from './components/LevelClearOverlay';
+import { LobbyModal } from './components/LobbyModal';
 import { NewsModal } from './components/NewsModal';
 import { PauseOverlay } from './components/PauseOverlay';
 import { ProfileModal } from './components/ProfileModal';
@@ -23,16 +25,32 @@ import {
   submitSurvivalEntry,
 } from './firebase/leaderboard';
 import {
+  DailyPollVoteDoc,
+  fetchDailyPollVotes,
+  submitDailyPollVote,
+} from './firebase/dailyPoll';
+import {
+  finishGameLobby,
+  GameLobbyDoc,
+  LobbyMode,
+  publishGameLobbyState,
+  subscribeGameLobby,
+} from './firebase/lobby';
+import {
   acceptShowdownInvite,
   clearClubPresence,
   ClubDoc,
   createShowdownInvite,
   fetchClubById,
+  fetchFriendRequests,
+  fetchNews,
   finishShowdownRoom,
   leaveShowdownRoom,
+  NewsPost,
   publishClubPresence,
   publishShowdownState,
   ShowdownRoomDoc,
+  subscribeClubMessages,
   subscribeClubPresence,
   subscribeMyShowdownRooms,
   subscribeShowdownRoom,
@@ -40,6 +58,7 @@ import {
   updateClubScore,
 } from './firebase/social';
 import { DEFAULT_AUDIO_SETTINGS, SoundEngine } from './game/audio';
+import { getDailyPollForDate } from './game/dailyPolls';
 import {
   createDefaultProgress,
   getAnimalForLevel,
@@ -52,6 +71,7 @@ import {
   getUnlockedHeroes,
   getWeaponById,
   HERO_UPGRADES,
+  isNewYear2027UnlockActive,
   OUTFITS,
   ROUNDS_PER_ANIMAL,
   SHIELDS,
@@ -62,6 +82,7 @@ import { MeerkatEngine } from './game/engine';
 import {
   AudioSettings,
   AvatarIconId,
+  DEFAULT_SHOWDOWN_RULES,
   GameMode,
   GameState,
   HeroId,
@@ -70,6 +91,7 @@ import {
   OutfitId,
   PlayerProgress,
   ShieldId,
+  ShowdownRules,
   WeaponId,
 } from './game/types';
 
@@ -82,13 +104,102 @@ const STORAGE_KEYS = {
   progress: 'stokstaart_progress_v2',
   muted: 'stokstaart_muted_v1',
   audio: 'stokstaart_audio_v1',
+  leaderboardName: 'stokstaart_leaderboard_name_v1',
 };
+
+const PLAYER_NAME_COOKIE = 'dierenwacht_player_name';
+const NAME_CHOSEN_COOKIE = 'dierenwacht_name_chosen';
+const NAME_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 jaar
+
+function sanitizePlayerName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[^a-zA-Z0-9_\- .]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24);
+}
+
+function readCookie(name: string): string | null {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return null;
+    const prefix = `${name}=`;
+    const parts = document.cookie.split(';');
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCookie(name: string, value: string, maxAgeSeconds: number = NAME_COOKIE_MAX_AGE): void {
+  try {
+    if (typeof document === 'undefined') return;
+    const encoded = encodeURIComponent(value);
+    const expires = new Date(Date.now() + maxAgeSeconds * 1000).toUTCString();
+    const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+    const primaryAttrs = isHttps
+      ? `path=/; max-age=${maxAgeSeconds}; expires=${expires}; SameSite=None; Secure`
+      : `path=/; max-age=${maxAgeSeconds}; expires=${expires}; SameSite=Lax`;
+    document.cookie = `${name}=${encoded}; ${primaryAttrs}`;
+    if (isHttps && readCookie(name) !== value) {
+      document.cookie = `${name}=${encoded}; path=/; max-age=${maxAgeSeconds}; expires=${expires}; SameSite=Lax`;
+    }
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+function persistPlayerName(name: string): void {
+  const clean = sanitizePlayerName(name);
+  if (clean.length < 2) return;
+  writeCookie(PLAYER_NAME_COOKIE, clean);
+  writeCookie(NAME_CHOSEN_COOKIE, '1');
+  try {
+    localStorage.setItem(STORAGE_KEYS.leaderboardName, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSavedPlayerName(): { name: string; chosen: boolean } {
+  const cookieName = sanitizePlayerName(readCookie(PLAYER_NAME_COOKIE));
+  const cookieChosen = readCookie(NAME_CHOSEN_COOKIE) === '1';
+  if (cookieName.length >= 2 && (cookieChosen || cookieName !== 'Stokstaart')) {
+    return { name: cookieName, chosen: true };
+  }
+  try {
+    const legacyName = sanitizePlayerName(localStorage.getItem(STORAGE_KEYS.leaderboardName));
+    if (legacyName.length >= 2 && legacyName !== 'Stokstaart') {
+      return { name: legacyName, chosen: true };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { name: '', chosen: false };
+}
 
 function readInitialProgress(): PlayerProgress {
   const base = createDefaultProgress();
+  const savedName = readSavedPlayerName();
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.progress);
-    if (!raw) return base;
+    if (!raw) {
+      if (savedName.chosen && savedName.name) {
+        persistPlayerName(savedName.name);
+        return {
+          ...base,
+          displayName: savedName.name,
+          nameChosen: true,
+        };
+      }
+      return base;
+    }
     const parsed = JSON.parse(raw) as Partial<PlayerProgress> & { coins?: number };
     const bananas =
       typeof parsed.bananas === 'number'
@@ -96,6 +207,19 @@ function readInitialProgress(): PlayerProgress {
         : typeof parsed.coins === 'number'
         ? parsed.coins
         : base.bananas;
+    const parsedName = sanitizePlayerName(parsed.displayName);
+    const parsedChosen =
+      parsed.nameChosen === true || (parsedName.length >= 2 && parsedName !== 'Stokstaart');
+    const finalName =
+      parsedChosen && parsedName.length >= 2
+        ? parsedName
+        : savedName.chosen && savedName.name.length >= 2
+        ? savedName.name
+        : 'Stokstaart';
+    const finalChosen = parsedChosen || savedName.chosen;
+    if (finalChosen && finalName.length >= 2) {
+      persistPlayerName(finalName);
+    }
     return {
       ...base,
       ...parsed,
@@ -114,6 +238,9 @@ function readInitialProgress(): PlayerProgress {
       ownedWeapons: Array.isArray(parsed.ownedWeapons) ? parsed.ownedWeapons : base.ownedWeapons,
       ownedShields: Array.isArray(parsed.ownedShields) ? parsed.ownedShields : base.ownedShields,
       ownedOutfits: Array.isArray(parsed.ownedOutfits) ? parsed.ownedOutfits : base.ownedOutfits,
+      ownedSpecialHeroes: Array.isArray(parsed.ownedSpecialHeroes)
+        ? parsed.ownedSpecialHeroes.filter((h): h is HeroId => typeof h === 'string')
+        : [],
       magnetLevel: typeof parsed.magnetLevel === 'number' ? Math.max(0, Math.min(2, parsed.magnetLevel)) : 0,
       wardLevel: typeof parsed.wardLevel === 'number' ? Math.max(0, Math.min(2, parsed.wardLevel)) : 0,
       critLevel: typeof parsed.critLevel === 'number' ? Math.max(0, Math.min(3, parsed.critLevel)) : 0,
@@ -122,14 +249,18 @@ function readInitialProgress(): PlayerProgress {
       heroUpgrades: parsed.heroUpgrades && typeof parsed.heroUpgrades === 'object' ? parsed.heroUpgrades : {},
       profileIcon: parsed.profileIcon ?? 'hoodie_meerkat',
       profileTitle: typeof parsed.profileTitle === 'string' ? parsed.profileTitle : 'scout',
-      displayName: typeof parsed.displayName === 'string' && parsed.displayName.trim().length >= 2 ? parsed.displayName.trim().slice(0, 24) : 'Stokstaart',
-      nameChosen:
-        parsed.nameChosen === true ||
-        (typeof parsed.displayName === 'string' &&
-          parsed.displayName.trim().length >= 2 &&
-          parsed.displayName.trim() !== 'Stokstaart'),
+      displayName: finalName,
+      nameChosen: finalChosen,
     };
   } catch {
+    if (savedName.chosen && savedName.name) {
+      persistPlayerName(savedName.name);
+      return {
+        ...base,
+        displayName: savedName.name,
+        nameChosen: true,
+      };
+    }
     return base;
   }
 }
@@ -168,7 +299,7 @@ function saveAudio(settings: AudioSettings): void {
 function createInitialHud(progress: PlayerProgress): HudSnapshot {
   const firstAnimal = getAnimalForLevel(1);
   const firstMap = getMapForLevel(1);
-  const unlockedHeroes = getUnlockedHeroes(progress.highestLevel);
+  const unlockedHeroes = getUnlockedHeroes(progress.highestLevel, progress.ownedSpecialHeroes);
   const hero = getHeroById(
     unlockedHeroes.includes(progress.equippedHero) ? progress.equippedHero : 'meerkat'
   );
@@ -236,6 +367,8 @@ export default function App() {
     const p = readInitialProgress();
     return Math.min(130, Math.max(1, p.highestLevel, p.lastCheckpointLevel ?? 1));
   });
+  const prevLockedLevelRef = useRef<number>(selectedStartLevel);
+  const explicitReplayLevelRef = useRef<number | null>(null);
   const [selectedGameMode, setSelectedGameMode] = useState<GameMode>('story');
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [shopOpen, setShopOpen] = useState<boolean>(false);
@@ -264,6 +397,68 @@ export default function App() {
   const [activeShowdownRoomId, setActiveShowdownRoomId] = useState<string | null>(null);
   const activeShowdownRoomRef = useRef<ShowdownRoomDoc | null>(null);
   const showdownFinishedRef = useRef<string | null>(null);
+
+  // Code-based Lobby (Showdown with custom minutes/rounds + Duo Survivor real-player-only)
+  const [lobbyOpen, setLobbyOpen] = useState<boolean>(false);
+  const [lobbyInitialMode, setLobbyInitialMode] = useState<LobbyMode>('showdown');
+  const [activeLobby, setActiveLobby] = useState<GameLobbyDoc | null>(null);
+  const activeLobbyRef = useRef<GameLobbyDoc | null>(null);
+  activeLobbyRef.current = activeLobby;
+  const startedLobbyCodeRef = useRef<string | null>(null);
+  const finishedLobbyCodeRef = useRef<string | null>(null);
+  const [showdownRules, setShowdownRules] = useState<ShowdownRules>(() => ({
+    ...DEFAULT_SHOWDOWN_RULES,
+    mapId: getMapForLevel(
+      Math.min(130, Math.max(1, readInitialProgress().highestLevel, readInitialProgress().lastCheckpointLevel ?? 1))
+    ).id,
+  }));
+
+  // Daily poll (stelling van de dag)
+  const todayPoll = getDailyPollForDate();
+  const [dailyPollOpen, setDailyPollOpen] = useState<boolean>(false);
+  const [dailyPollVotes, setDailyPollVotes] = useState<DailyPollVoteDoc[]>([]);
+  const [dailyPollLoading, setDailyPollLoading] = useState<boolean>(false);
+  const [votedPollDateKey, setVotedPollDateKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem('dierenwacht_voted_poll_date') || '';
+    } catch {
+      return '';
+    }
+  });
+  const hasDailyPollNotification = votedPollDateKey !== todayPoll.dateKey;
+
+  // Notification dots & unread news banner
+  const [latestNewsPost, setLatestNewsPost] = useState<NewsPost | null>(null);
+  const [seenNewsAt, setSeenNewsAt] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('dierenwacht_seen_news_at') || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [dismissedNewsId, setDismissedNewsId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('dierenwacht_dismissed_news_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [hasClubNotification, setHasClubNotification] = useState<boolean>(false);
+  const [seenClubAt, setSeenClubAt] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('dierenwacht_seen_club_at') || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [hasFriendNotification, setHasFriendNotification] = useState<boolean>(false);
+  const [seenFriendAt, setSeenFriendAt] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('dierenwacht_seen_friend_at') || '0') || 0;
+    } catch {
+      return 0;
+    }
+  });
 
   // PWA install prompt state
   const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
@@ -294,6 +489,21 @@ export default function App() {
     checkTouch();
     window.addEventListener('resize', checkTouch);
     void testConnection();
+    // One-time New Year 2027 exclusive hero unlock: Roedolf (ONLY on 2027-01-01)
+    if (isNewYear2027UnlockActive()) {
+      const currNy = progressRef.current;
+      const specials = currNy.ownedSpecialHeroes ?? [];
+      if (!specials.includes('rudolph')) {
+        const nextProg: PlayerProgress = {
+          ...currNy,
+          ownedSpecialHeroes: [...specials, 'rudolph'],
+        };
+        progressRef.current = nextProg;
+        setProgress(nextProg);
+        saveProgress(nextProg);
+        engineRef.current?.applyProgress(nextProg);
+      }
+    }
     const unsubAuth = onAuthStateChanged(auth, (u) => {
       setAuthUser(u);
       authUserRef.current = u;
@@ -347,6 +557,34 @@ export default function App() {
     };
   }, []);
 
+  // Load today's daily poll votes once (and whenever dateKey rolls over)
+  useEffect(() => {
+    let active = true;
+    setDailyPollLoading(true);
+    void fetchDailyPollVotes(todayPoll.dateKey)
+      .then((votes) => {
+        if (!active) return;
+        setDailyPollVotes(votes);
+        if (auth.currentUser && votes.some((v) => v.uid === auth.currentUser?.uid)) {
+          setVotedPollDateKey(todayPoll.dateKey);
+          try {
+            localStorage.setItem('dierenwacht_voted_poll_date', todayPoll.dateKey);
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {
+        // Keep previous state cleanly if offline
+      })
+      .finally(() => {
+        if (active) setDailyPollLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [todayPoll.dateKey]);
+
   // Capture browser PWA install prompt ("Download app" button)
   useEffect(() => {
     const standalone =
@@ -384,14 +622,16 @@ export default function App() {
     return () => unsub();
   }, [authUser]);
 
-  // Sync current locked story level strictly forward (never return to completed levels)
+  // Keep the default level synced forward whenever the player unlocks a new level
   useEffect(() => {
     const lockedLvl = Math.min(130, Math.max(1, progress.highestLevel, progress.lastCheckpointLevel ?? 1));
-    if (selectedStartLevel !== lockedLvl) {
+    if (lockedLvl !== prevLockedLevelRef.current) {
+      prevLockedLevelRef.current = lockedLvl;
+      explicitReplayLevelRef.current = null;
       setSelectedStartLevel(lockedLvl);
       engineRef.current?.setPreviewStartLevel(lockedLvl);
     }
-  }, [progress.highestLevel, progress.lastCheckpointLevel, selectedStartLevel]);
+  }, [progress.highestLevel, progress.lastCheckpointLevel]);
 
   // Automatically sync leaderboard & survival leaderboard whenever signed in and stats/name update
   useEffect(() => {
@@ -544,6 +784,151 @@ export default function App() {
     };
   }, [authUser, activeShowdownRoomId]);
 
+  // Fetch latest news once on startup for unread dot & dismissible lobby banner
+  useEffect(() => {
+    let active = true;
+    void fetchNews(1)
+      .then((posts) => {
+        if (active && posts.length > 0) setLatestNewsPost(posts[0]);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Live club unread message dot (single bounded subscription when in a club)
+  useEffect(() => {
+    if (!authUser || !activeClub) {
+      setHasClubNotification(false);
+      return;
+    }
+    const unsub = subscribeClubMessages(activeClub.id, (msgs) => {
+      if (clubsOpen) {
+        setHasClubNotification(false);
+        return;
+      }
+      const newestOther = msgs
+        .filter((m) => m.uid !== authUser.uid)
+        .reduce((acc, m) => Math.max(acc, m.createdAt?.getTime() ?? 0), 0);
+      setHasClubNotification(newestOther > seenClubAt);
+    });
+    return () => unsub();
+  }, [authUser, activeClub?.id, clubsOpen, seenClubAt]);
+
+  // Check incoming/accepted friend requests for friend notification dot
+  useEffect(() => {
+    if (!authUser) {
+      setHasFriendNotification(false);
+      return;
+    }
+    let active = true;
+    void fetchFriendRequests()
+      .then((reqs) => {
+        if (!active || friendsOpen) return;
+        const hasPendingIncoming = reqs.some(
+          (r) => r.status === 'pending' && r.toUid === authUser.uid
+        );
+        const hasNewAccepted = reqs.some(
+          (r) => r.status === 'accepted' && (r.updatedAt?.getTime() ?? 0) > seenFriendAt
+        );
+        setHasFriendNotification(hasPendingIncoming || hasNewAccepted);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authUser, friendsOpen, seenFriendAt]);
+
+  // Real-time Firestore sync for code-based GameLobby (Showdown 1v1 & Duo Survivor!)
+  const activeLobbyCode = activeLobby?.code ?? null;
+  useEffect(() => {
+    if (!authUser || !activeLobbyCode) return;
+    const unsub = subscribeGameLobby(activeLobbyCode, (lobby) => {
+      if (!lobby) {
+        setActiveLobby(null);
+        activeLobbyRef.current = null;
+        startedLobbyCodeRef.current = null;
+        return;
+      }
+      setActiveLobby(lobby);
+      activeLobbyRef.current = lobby;
+
+      const isHost = lobby.hostUid === authUser.uid;
+      const otherName = isHost ? lobby.guestName || 'Vriend' : lobby.hostName || 'Host';
+      const otherState = isHost ? lobby.guestState : lobby.hostState;
+
+      // Launch match automatically for both players when Host presses Start
+      if (lobby.status === 'active' && startedLobbyCodeRef.current !== lobby.code) {
+        startedLobbyCodeRef.current = lobby.code;
+        finishedLobbyCodeRef.current = null;
+        setLobbyOpen(false);
+        setShopOpen(false);
+        setActiveShowdownRoomId(null);
+        if (lobby.mode === 'duo_survivor') {
+          setSelectedGameMode('duo_survivor');
+          engineRef.current?.startDuoSurvivorRun(lobby.mapId, otherName, isHost, lobby.modifier);
+        } else {
+          setSelectedGameMode('showdown');
+          engineRef.current?.startShowdownRun(lobby.mapId, otherName, isHost, {
+            timeLimitMinutes: lobby.timeLimitMinutes,
+            targetRounds: lobby.targetRounds,
+            modifier: lobby.modifier,
+            mapId: lobby.mapId,
+          });
+        }
+      }
+
+      if (lobby.status === 'active') {
+        if (lobby.mode === 'duo_survivor') {
+          engineRef.current?.setDuoPartner(otherState);
+        } else {
+          engineRef.current?.setShowdownOpponent(otherState);
+        }
+      }
+
+      if (lobby.status === 'finished' && lobby.winnerUid && lobby.mode === 'showdown') {
+        const winnerName =
+          lobby.winnerUid === 'draw'
+            ? 'Gelijkspel'
+            : lobby.winnerUid === lobby.hostUid
+              ? lobby.hostName
+              : lobby.guestName;
+        engineRef.current?.endShowdownMatch(winnerName);
+      }
+    });
+
+    const interval = window.setInterval(() => {
+      const lobby = activeLobbyRef.current;
+      if (!lobby || lobby.status !== 'active' || !engineRef.current) return;
+      const isHost = lobby.hostUid === authUser.uid;
+      const cleanDisplay =
+        progressRef.current.displayName || authUser.displayName?.slice(0, 24) || 'Stokstaart';
+      if (lobby.mode === 'duo_survivor') {
+        const local = engineRef.current.getLocalDuoState(authUser.uid);
+        if (!local) return;
+        void publishGameLobbyState(lobby.code, isHost, { ...local, displayName: cleanDisplay });
+      } else {
+        const local = engineRef.current.getLocalShowdownState(authUser.uid);
+        if (!local) return;
+        void publishGameLobbyState(lobby.code, isHost, { ...local, displayName: cleanDisplay });
+        if (
+          lobby.targetRounds > 0 &&
+          local.kos >= lobby.targetRounds &&
+          finishedLobbyCodeRef.current !== lobby.code
+        ) {
+          finishedLobbyCodeRef.current = lobby.code;
+          void finishGameLobby(lobby.code, authUser.uid);
+        }
+      }
+    }, 200);
+
+    return () => {
+      unsub();
+      window.clearInterval(interval);
+    };
+  }, [authUser, activeLobbyCode]);
+
   const commitProgress = useCallback(
     (
       next: PlayerProgress,
@@ -567,7 +952,10 @@ export default function App() {
     const syncFromHud = (snapshot: HudSnapshot) => {
       setHud(snapshot);
       const curr = progressRef.current;
-      const nextHighest = Math.max(curr.highestLevel, snapshot.level);
+      const isStoryProgression = snapshot.gameMode === 'story' && !snapshot.isClubArena;
+      const nextHighest = isStoryProgression
+        ? Math.max(curr.highestLevel, snapshot.level)
+        : curr.highestLevel;
       if (
         snapshot.bananas !== curr.bananas ||
         snapshot.skinPoints !== (curr.skinPoints ?? 0) ||
@@ -600,18 +988,20 @@ export default function App() {
         },
         onLevelClear: (snapshot) => {
           syncFromHud(snapshot);
-          const curr = progressRef.current;
-          const nextCheckpoint = Math.max(curr.lastCheckpointLevel ?? 1, snapshot.level);
-          const nextHighest = Math.max(curr.highestLevel, snapshot.level + 1);
-          if (nextHighest !== curr.highestLevel || nextCheckpoint !== (curr.lastCheckpointLevel ?? 1)) {
-            const updated: PlayerProgress = {
-              ...curr,
-              highestLevel: nextHighest,
-              lastCheckpointLevel: nextCheckpoint,
-            };
-            progressRef.current = updated;
-            setProgress(updated);
-            saveProgress(updated);
+          if (snapshot.gameMode === 'story' && !snapshot.isClubArena) {
+            const curr = progressRef.current;
+            const nextCheckpoint = Math.max(curr.lastCheckpointLevel ?? 1, snapshot.level);
+            const nextHighest = Math.max(curr.highestLevel, snapshot.level + 1);
+            if (nextHighest !== curr.highestLevel || nextCheckpoint !== (curr.lastCheckpointLevel ?? 1)) {
+              const updated: PlayerProgress = {
+                ...curr,
+                highestLevel: nextHighest,
+                lastCheckpointLevel: nextCheckpoint,
+              };
+              progressRef.current = updated;
+              setProgress(updated);
+              saveProgress(updated);
+            }
           }
           if (snapshot.isClubArena && activeClubRef.current) {
             const delta = snapshot.score - lastClubScoreSubmittedRef.current;
@@ -675,17 +1065,31 @@ export default function App() {
     handleUpdateAudio({ muted: !audioSettings.muted });
   }, [audioSettings.muted, handleUpdateAudio]);
 
-  const handleSelectStartLevel = useCallback((_level: number) => {
+  const handleSelectStartLevel = useCallback((level: number) => {
     const curr = progressRef.current;
     const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
-    setSelectedStartLevel(lockedLvl);
-    engineRef.current?.setPreviewStartLevel(lockedLvl);
+    const safeLvl = Math.min(lockedLvl, Math.max(1, Math.round(level)));
+    setSelectedStartLevel(safeLvl);
+    engineRef.current?.setPreviewStartLevel(safeLvl);
+  }, []);
+
+  const handlePlaySpecificLevel = useCallback((level: number) => {
+    soundRef.current?.unlock();
+    setShopOpen(false);
+    setActiveShowdownRoomId(null);
+    const curr = progressRef.current;
+    const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
+    const safeLvl = Math.min(lockedLvl, Math.max(1, Math.round(level)));
+    explicitReplayLevelRef.current = safeLvl < lockedLvl ? safeLvl : null;
+    setSelectedGameMode('story');
+    setSelectedStartLevel(safeLvl);
+    engineRef.current?.startNewRun(safeLvl);
   }, []);
 
   const handleSwitchHero = useCallback(
     (id: HeroId) => {
       const curr = progressRef.current;
-      const unlocked = getUnlockedHeroes(curr.highestLevel);
+      const unlocked = getUnlockedHeroes(curr.highestLevel, curr.ownedSpecialHeroes);
       if (!unlocked.includes(id) || curr.equippedHero === id) return;
       soundRef.current?.playHeroSwap();
       commitProgress({ ...curr, equippedHero: id }, { heroSwapped: true });
@@ -695,12 +1099,22 @@ export default function App() {
 
   const handleCycleHero = useCallback(() => {
     const curr = progressRef.current;
-    const unlocked = getUnlockedHeroes(curr.highestLevel);
+    const unlocked = getUnlockedHeroes(curr.highestLevel, curr.ownedSpecialHeroes);
     if (unlocked.length <= 1) return;
     const idx = unlocked.indexOf(curr.equippedHero);
     const nextHero = unlocked[(idx + 1) % unlocked.length];
     soundRef.current?.playHeroSwap();
     commitProgress({ ...curr, equippedHero: nextHero }, { heroSwapped: true });
+  }, [commitProgress]);
+
+  const handlePrevHero = useCallback(() => {
+    const curr = progressRef.current;
+    const unlocked = getUnlockedHeroes(curr.highestLevel, curr.ownedSpecialHeroes);
+    if (unlocked.length <= 1) return;
+    const idx = unlocked.indexOf(curr.equippedHero);
+    const prevHero = unlocked[(idx - 1 + unlocked.length) % unlocked.length];
+    soundRef.current?.playHeroSwap();
+    commitProgress({ ...curr, equippedHero: prevHero }, { heroSwapped: true });
   }, [commitProgress]);
 
   const computePlayerSkillRating = useCallback(() => {
@@ -718,18 +1132,117 @@ export default function App() {
   }, []);
 
   const handlePlayVsBot = useCallback(
-    (mapId?: MapId) => {
+    (mapId?: MapId, customRules?: ShowdownRules) => {
       soundRef.current?.unlock();
       setShopOpen(false);
       setFriendsOpen(false);
+      setLobbyOpen(false);
       setActiveShowdownRoomId(null);
       activeShowdownRoomRef.current = null;
       setSelectedGameMode('showdown');
-      const targetMapId = mapId ?? getMapForLevel(selectedStartLevel).id;
-      engineRef.current?.startBotShowdownRun(targetMapId, computePlayerSkillRating());
+      const useRules = customRules ?? showdownRules;
+      const targetMapId = customRules?.mapId ?? mapId ?? useRules.mapId ?? getMapForLevel(selectedStartLevel).id;
+      engineRef.current?.startBotShowdownRun(targetMapId, computePlayerSkillRating(), useRules);
     },
-    [computePlayerSkillRating, selectedStartLevel]
+    [computePlayerSkillRating, selectedStartLevel, showdownRules]
   );
+
+  const handleOpenLobbyModal = useCallback((mode?: LobbyMode) => {
+    if (mode) setLobbyInitialMode(mode);
+    setLobbyOpen(true);
+  }, []);
+
+  const handleOpenDailyPoll = useCallback(() => {
+    setDailyPollOpen(true);
+    setDailyPollLoading(true);
+    void fetchDailyPollVotes(todayPoll.dateKey)
+      .then((votes) => {
+        setDailyPollVotes(votes);
+        if (auth.currentUser && votes.some((v) => v.uid === auth.currentUser?.uid)) {
+          setVotedPollDateKey(todayPoll.dateKey);
+          try {
+            localStorage.setItem('dierenwacht_voted_poll_date', todayPoll.dateKey);
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => setDailyPollLoading(false));
+  }, [todayPoll.dateKey]);
+
+  const handleSubmitDailyPollVote = useCallback(
+    async (choiceIndex: number, reaction: string) => {
+      const curr = progressRef.current;
+      await submitDailyPollVote({
+        dateKey: todayPoll.dateKey,
+        pollId: todayPoll.pollId,
+        choiceIndex,
+        reaction,
+        displayName: curr.displayName || auth.currentUser?.displayName || 'Stokstaart',
+        iconId: (curr.profileIcon || 'hoodie_meerkat') as AvatarIconId,
+        maxOptionIndex: Math.max(0, todayPoll.options.length - 1),
+      });
+      setVotedPollDateKey(todayPoll.dateKey);
+      try {
+        localStorage.setItem('dierenwacht_voted_poll_date', todayPoll.dateKey);
+      } catch {
+        // ignore
+      }
+      const refreshed = await fetchDailyPollVotes(todayPoll.dateKey);
+      setDailyPollVotes(refreshed);
+    },
+    [todayPoll.dateKey, todayPoll.options.length, todayPoll.pollId]
+  );
+
+  const handleOpenNews = useCallback(() => {
+    setNewsOpen(true);
+    const now = Date.now();
+    setSeenNewsAt(now);
+    try {
+      localStorage.setItem('dierenwacht_seen_news_at', String(now));
+      if (latestNewsPost?.id) {
+        setDismissedNewsId(latestNewsPost.id);
+        localStorage.setItem('dierenwacht_dismissed_news_id', latestNewsPost.id);
+      }
+    } catch {
+      // ignore
+    }
+  }, [latestNewsPost?.id]);
+
+  const handleDismissNewsBanner = useCallback(() => {
+    if (!latestNewsPost?.id) return;
+    setDismissedNewsId(latestNewsPost.id);
+    try {
+      localStorage.setItem('dierenwacht_dismissed_news_id', latestNewsPost.id);
+    } catch {
+      // ignore
+    }
+  }, [latestNewsPost?.id]);
+
+  const handleOpenClubs = useCallback(() => {
+    setClubsOpen(true);
+    const now = Date.now();
+    setSeenClubAt(now);
+    setHasClubNotification(false);
+    try {
+      localStorage.setItem('dierenwacht_seen_club_at', String(now));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleOpenFriends = useCallback(() => {
+    setFriendsOpen(true);
+    const now = Date.now();
+    setSeenFriendAt(now);
+    setHasFriendNotification(false);
+    try {
+      localStorage.setItem('dierenwacht_seen_friend_at', String(now));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const handleStart = useCallback(() => {
     soundRef.current?.unlock();
@@ -738,19 +1251,25 @@ export default function App() {
     const curr = progressRef.current;
     const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
     if (selectedGameMode === 'club_arena') {
-      setClubsOpen(true);
+      handleOpenClubs();
+      return;
+    }
+    if (selectedGameMode === 'duo_survivor') {
+      handleOpenLobbyModal('duo_survivor');
       return;
     }
     if (selectedGameMode === 'showdown') {
-      handlePlayVsBot(getMapForLevel(lockedLvl).id);
+      handlePlayVsBot(getMapForLevel(lockedLvl).id, showdownRules);
       return;
     }
+    explicitReplayLevelRef.current = null;
+    setSelectedStartLevel(lockedLvl);
     if (selectedGameMode === 'survival') {
       engineRef.current?.startSurvivalRun(lockedLvl);
       return;
     }
     engineRef.current?.startNewRun(lockedLvl);
-  }, [handlePlayVsBot, selectedGameMode]);
+  }, [handleOpenClubs, handleOpenLobbyModal, handlePlayVsBot, selectedGameMode, showdownRules]);
 
   const handleRestart = useCallback(() => {
     soundRef.current?.unlock();
@@ -761,25 +1280,34 @@ export default function App() {
       engineRef.current?.startSurvivalRun(lockedLvl);
       return;
     }
+    if (hud.gameMode === 'duo_survivor') {
+      handleOpenLobbyModal('duo_survivor');
+      return;
+    }
     if (hud.gameMode === 'showdown' && hud.isBotShowdown) {
-      handlePlayVsBot(getMapForLevel(lockedLvl).id);
+      handlePlayVsBot(showdownRules.mapId, showdownRules);
       return;
     }
     if (hud.gameMode === 'showdown' && activeShowdownRoomRef.current && authUser) {
       const room = activeShowdownRoomRef.current;
       const isHost = room.hostUid === authUser.uid;
       const oppName = isHost ? room.guestName : room.hostName;
-      engineRef.current?.startShowdownRun(room.mapId, oppName, isHost);
+      engineRef.current?.startShowdownRun(room.mapId, oppName, isHost, showdownRules);
       return;
     }
-    engineRef.current?.startNewRun(lockedLvl);
-  }, [authUser, handlePlayVsBot, hud.gameMode, hud.isBotShowdown]);
+    engineRef.current?.startNewRun(explicitReplayLevelRef.current ?? lockedLvl);
+  }, [authUser, handleOpenLobbyModal, handlePlayVsBot, hud.gameMode, hud.isBotShowdown, showdownRules]);
 
   const handleNextLevel = useCallback(() => {
     soundRef.current?.unlock();
     setShopOpen(false);
+    if ((hud.isClubArena || hud.gameMode === 'club_arena') && activeClubRef.current) {
+      const club = activeClubRef.current;
+      engineRef.current?.startClubArenaRun(club.mapId, club.name);
+      return;
+    }
     engineRef.current?.startNextLevel();
-  }, []);
+  }, [hud.gameMode, hud.isClubArena]);
 
   const handlePause = useCallback(() => {
     setGameState('PAUSED');
@@ -821,12 +1349,20 @@ export default function App() {
     setHeroesOpen(false);
     setNewsOpen(false);
     setClubsOpen(false);
+    setDailyPollOpen(false);
     setFriendsOpen(false);
     setReviewOpen(false);
+    setLobbyOpen(false);
     setResumeAfterShop(false);
     setActiveShowdownRoomId(null);
     activeShowdownRoomRef.current = null;
+    explicitReplayLevelRef.current = null;
+    const curr = progressRef.current;
+    const lockedLvl = Math.min(130, Math.max(1, curr.highestLevel, curr.lastCheckpointLevel ?? 1));
+    setSelectedStartLevel(lockedLvl);
+    engineRef.current?.setPreviewStartLevel(lockedLvl);
     engineRef.current?.setShowdownOpponent(null);
+    engineRef.current?.setDuoPartner(null);
     setGameState('TITLE_MENU');
     engineRef.current?.returnToTitle();
   }, []);
@@ -1053,12 +1589,9 @@ export default function App() {
   const handleSaveProfile = useCallback(
     (patch: { displayName: string; profileIcon: AvatarIconId; profileTitle: string }) => {
       const curr = progressRef.current;
-      try {
-        localStorage.setItem('stokstaart_leaderboard_name_v1', patch.displayName);
-      } catch {
-        // ignore storage errors
-      }
-      commitProgress({ ...curr, ...patch, nameChosen: true });
+      const cleanName = sanitizePlayerName(patch.displayName) || 'Stokstaart';
+      persistPlayerName(cleanName);
+      commitProgress({ ...curr, ...patch, displayName: cleanName, nameChosen: true });
     },
     [commitProgress]
   );
@@ -1066,12 +1599,9 @@ export default function App() {
   const handleConfirmFirstName = useCallback(
     (displayName: string) => {
       const curr = progressRef.current;
-      try {
-        localStorage.setItem('stokstaart_leaderboard_name_v1', displayName);
-      } catch {
-        // ignore storage errors
-      }
-      commitProgress({ ...curr, displayName, nameChosen: true });
+      const cleanName = sanitizePlayerName(displayName) || 'Stokstaart';
+      persistPlayerName(cleanName);
+      commitProgress({ ...curr, displayName: cleanName, nameChosen: true });
     },
     [commitProgress]
   );
@@ -1355,7 +1885,7 @@ export default function App() {
   };
 
   const activeMap = getMapById(hud.mapId);
-  const unlockedHeroes = getUnlockedHeroes(progress.highestLevel);
+  const unlockedHeroes = getUnlockedHeroes(progress.highestLevel, progress.ownedSpecialHeroes);
 
   return (
     <main
@@ -1410,52 +1940,79 @@ export default function App() {
         !heroesOpen &&
         !newsOpen &&
         !clubsOpen &&
+        !dailyPollOpen &&
         !friendsOpen &&
-        !reviewOpen && (
-          <TitleOverlay
-            progress={progress}
-            selectedStartLevel={selectedStartLevel}
-            selectedGameMode={selectedGameMode}
-            equippedHero={progress.equippedHero}
-            equippedOutfit={getCompatibleOutfitForHero(progress.equippedOutfit, progress.equippedHero)}
-            activeClub={activeClub}
-            pendingShowdownCount={
-              showdownRooms.filter((r) => r.status === 'invited' && authUser && r.guestUid === authUser.uid)
-                .length
-            }
-            isLoggedIn={Boolean(authUser)}
-            canInstallApp={canInstallApp}
-            isAppInstalled={isAppInstalled}
-            installTip={installTip}
-            muted={audioSettings.muted}
-            isTouchDevice={isTouchDevice}
-            onSignIn={handleSignIn}
-            onSelectStartLevel={handleSelectStartLevel}
-            onSelectGameMode={setSelectedGameMode}
-            onCycleHero={handleCycleHero}
-            onStart={handleStart}
-            onPlayVsBot={() => handlePlayVsBot(getMapForLevel(selectedStartLevel).id)}
-            onOpenHeroes={() => {
-              setHeroPanelSelected(progress.equippedHero);
-              setHeroesOpen(true);
-            }}
-            onOpenNews={() => setNewsOpen(true)}
-            onOpenClubs={() => setClubsOpen(true)}
-            onOpenFriends={() => setFriendsOpen(true)}
-            onOpenProfile={() => setProfileOpen(true)}
-            onOpenShop={handleOpenShop}
-            onOpenLeaderboard={() => {
-              setLeaderboardTab('score');
-              setLeaderboardOpen(true);
-            }}
-            onOpenReview={() => setReviewOpen(true)}
-            onInstallApp={() => {
-              void handleInstallApp();
-            }}
-            onOpenAudio={() => setAudioOpen(true)}
-            onToggleMute={handleToggleMute}
-          />
-        )}
+        !lobbyOpen &&
+        !reviewOpen && (() => {
+          const pendingShowdownCount = showdownRooms.filter(
+            (r) => r.status === 'invited' && authUser && r.guestUid === authUser.uid
+          ).length;
+          const latestNewsMs = latestNewsPost?.createdAt?.getTime() ?? 0;
+          const hasNewsNotification = Boolean(latestNewsPost && latestNewsMs > seenNewsAt);
+          const latestUnreadNews =
+            hasNewsNotification && latestNewsPost && latestNewsPost.id !== dismissedNewsId
+              ? {
+                  id: latestNewsPost.id,
+                  title: latestNewsPost.title,
+                  category: latestNewsPost.category,
+                }
+              : null;
+          return (
+            <TitleOverlay
+              progress={progress}
+              selectedStartLevel={selectedStartLevel}
+              selectedGameMode={selectedGameMode}
+              equippedHero={progress.equippedHero}
+              equippedOutfit={getCompatibleOutfitForHero(progress.equippedOutfit, progress.equippedHero)}
+              activeClub={activeClub}
+              activeLobbyCode={activeLobby?.code ?? null}
+              pendingShowdownCount={pendingShowdownCount}
+              hasNewsNotification={hasNewsNotification}
+              hasClubNotification={hasClubNotification}
+              hasFriendNotification={hasFriendNotification || pendingShowdownCount > 0}
+              latestUnreadNews={latestUnreadNews}
+              onDismissNewsBanner={handleDismissNewsBanner}
+              isLoggedIn={Boolean(authUser)}
+              canInstallApp={canInstallApp}
+              isAppInstalled={isAppInstalled}
+              installTip={installTip}
+              muted={audioSettings.muted}
+              isTouchDevice={isTouchDevice}
+              onSignIn={handleSignIn}
+              onSelectStartLevel={handleSelectStartLevel}
+              onPlaySpecificLevel={handlePlaySpecificLevel}
+              onSelectGameMode={setSelectedGameMode}
+              onCycleHero={handleCycleHero}
+              onPrevHero={handlePrevHero}
+              onStart={handleStart}
+              onPlayVsBot={() => handlePlayVsBot(showdownRules.mapId, showdownRules)}
+              onOpenLobby={handleOpenLobbyModal}
+              onOpenHeroes={() => {
+                setHeroPanelSelected(progress.equippedHero);
+                setHeroesOpen(true);
+              }}
+              onOpenNews={handleOpenNews}
+              onOpenClubs={handleOpenClubs}
+              onOpenFriends={handleOpenFriends}
+              onOpenProfile={() => setProfileOpen(true)}
+              onOpenShop={handleOpenShop}
+              onOpenDailyPoll={handleOpenDailyPoll}
+              dailyPollQuestion={todayPoll.question}
+              dailyPollVoteCount={dailyPollVotes.length}
+              hasDailyPollNotification={hasDailyPollNotification}
+              onOpenLeaderboard={() => {
+                setLeaderboardTab('score');
+                setLeaderboardOpen(true);
+              }}
+              onOpenReview={() => setReviewOpen(true)}
+              onInstallApp={() => {
+                void handleInstallApp();
+              }}
+              onOpenAudio={() => setAudioOpen(true)}
+              onToggleMute={handleToggleMute}
+            />
+          );
+        })()}
 
       {gameState === 'PAUSED' && !shopOpen && !audioOpen && !leaderboardOpen && (
         <PauseOverlay
@@ -1625,13 +2182,45 @@ export default function App() {
         onGoLobby={handleReturnTitle}
       />
 
+      <LobbyModal
+        open={lobbyOpen}
+        user={authUser}
+        progress={progress}
+        activeLobby={activeLobby}
+        rules={showdownRules}
+        initialMode={lobbyInitialMode}
+        onRulesChange={setShowdownRules}
+        onLobbyChange={(lobby) => {
+          setActiveLobby(lobby);
+          activeLobbyRef.current = lobby;
+          if (!lobby) startedLobbyCodeRef.current = null;
+        }}
+        onStartBotShowdown={(rules) => handlePlayVsBot(rules.mapId, rules)}
+        onSignIn={handleSignIn}
+        onClose={() => setLobbyOpen(false)}
+        onGoLobby={handleReturnTitle}
+      />
+
+      <DailyPollModal
+        open={dailyPollOpen}
+        poll={todayPoll}
+        votes={dailyPollVotes}
+        loading={dailyPollLoading}
+        user={authUser}
+        displayName={progress.displayName || 'Stokstaart'}
+        iconId={(progress.profileIcon || 'hoodie_meerkat') as AvatarIconId}
+        onSubmitVote={handleSubmitDailyPollVote}
+        onSignIn={handleSignIn}
+        onClose={() => setDailyPollOpen(false)}
+      />
+
       <WelcomeNameModal
         open={!progress.nameChosen}
         initialName={progress.displayName}
         onConfirm={handleConfirmFirstName}
       />
 
-      {showTouchControls && gameState === 'PLAYING' && !shopOpen && !audioOpen && !leaderboardOpen && (
+      {showTouchControls && gameState === 'PLAYING' && !shopOpen && !audioOpen && !leaderboardOpen && !lobbyOpen && !dailyPollOpen && (
         <div
           className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-4 sm:px-6 pb-5"
           style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}

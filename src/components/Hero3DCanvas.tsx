@@ -214,6 +214,19 @@ const HERO_PALETTES: Record<HeroId, HeroPalette> = {
     iris: 0xe879f9,
     hasWhiskers: true,
   },
+  rudolph: {
+    fur: 0x8c5530,
+    belly: 0xf3e1c6,
+    dark: 0x3a2010,
+    earInner: 0xd99b78,
+    nose: 0xff1e27,
+    eyeRing: 0x5c341b,
+    tailTip: 0xfaf3e6,
+    earScale: [0.95, 1.32, 0.45],
+    snoutLen: 1.16,
+    bodyScale: [1.08, 1.04, 1.03],
+    iris: 0x3b2214,
+  },
 };
 
 const BIOME_PEDESTAL: Record<MapId, { top: number; rim: number; glow: number; particle: number }> = {
@@ -397,6 +410,14 @@ function createFurTexture(baseHex: number, stripeHex: number, heroId: HeroId): T
     for (let i = 0; i < 24; i++) {
       ctx.beginPath();
       ctx.arc(16 + Math.random() * 224, 16 + Math.random() * 224, 3 + Math.random() * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (heroId === 'rudolph') {
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = '#f5e1c3';
+    for (let i = 0; i < 18; i++) {
+      ctx.beginPath();
+      ctx.ellipse(22 + Math.random() * 212, 34 + Math.random() * 140, 5 + Math.random() * 4, 3.2 + Math.random() * 2, Math.random() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (heroId === 'panda' || heroId === 'polar_bear') {
@@ -909,6 +930,7 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         crystal_lynx: { body: 0x235fa3, accent: 0x7ef2ff, pant: 0x1a2645, seam: 0x143b69, sheen: 0xa1e8ff },
         sky_griffin: { body: 0x2563c2, accent: 0xffd24d, pant: 0x1c2842, seam: 0x164082, sheen: 0x9cc7ff },
         eclipse_panther: { body: 0x5c2b8f, accent: 0xf472b6, pant: 0x1e162e, seam: 0x3b1a5e, sheen: 0xd8a8ff },
+        rudolph: { body: 0xb91c1c, accent: 0xfde047, pant: 0x1e2b24, seam: 0x7f1d1d, sheen: 0xfca5a5 },
       };
       const defHud = DEFAULT_HOODIE_3D[hId] ?? DEFAULT_HOODIE_3D.meerkat;
       const isGolden = oId === 'golden_fur';
@@ -960,7 +982,9 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
       });
       const noseMat = new THREE.MeshPhysicalMaterial({
         color: pal.nose,
-        roughness: 0.16,
+        emissive: hId === 'rudolph' ? 0xff1a1a : 0x000000,
+        emissiveIntensity: hId === 'rudolph' ? 0.95 : 0,
+        roughness: hId === 'rudolph' ? 0.1 : 0.16,
         metalness: 0.15,
         clearcoat: 1.0,
         clearcoatRoughness: 0.08,
@@ -1788,10 +1812,25 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         snout.position.set(0, -0.068, snoutZ);
         head.add(snout);
 
-        const nose = makeMesh(new THREE.SphereGeometry(0.064, 16, 14), noseMat);
-        nose.scale.set(1.25, 0.84, 0.88);
-        nose.position.set(0, -0.018, noseZ);
+        const nose = makeMesh(
+          new THREE.SphereGeometry(hId === 'rudolph' ? 0.088 : 0.064, 16, 14),
+          noseMat
+        );
+        nose.scale.set(hId === 'rudolph' ? 1.12 : 1.25, hId === 'rudolph' ? 1.0 : 0.84, hId === 'rudolph' ? 1.05 : 0.88);
+        nose.position.set(0, hId === 'rudolph' ? -0.01 : -0.018, noseZ + (hId === 'rudolph' ? 0.022 : 0));
         head.add(nose);
+        if (hId === 'rudolph') {
+          const haloMat = new THREE.MeshBasicMaterial({
+            color: 0xff2b2b,
+            transparent: true,
+            opacity: 0.24,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          const noseHalo = makeMesh(new THREE.SphereGeometry(0.165, 16, 14), haloMat, false);
+          noseHalo.position.copy(nose.position);
+          head.add(noseHalo);
+        }
 
         // Soft glossy highlight glint on wet nose tip
         const noseGlint = makeMesh(new THREE.SphereGeometry(0.014, 8, 6), highlightMat, false);
@@ -2018,6 +2057,58 @@ export const Hero3DCanvas: React.FC<Hero3DCanvasProps> = ({
         cres.position.set(0, 0.22, 0.255);
         cres.rotation.z = Math.PI * 0.38;
         head.add(cres);
+      } else if (hId === 'rudolph') {
+        const antlerMat = new THREE.MeshStandardMaterial({
+          color: 0x6f4321,
+          roughness: 0.58,
+          metalness: 0.08,
+        });
+        const antlerTipMat = new THREE.MeshStandardMaterial({
+          color: 0xd9a05b,
+          roughness: 0.42,
+          metalness: 0.14,
+        });
+        for (const side of [-1, 1]) {
+          const ag = new THREE.Group();
+          ag.position.set(side * 0.14, 0.31, -0.02);
+          ag.rotation.z = side * -0.34;
+          ag.rotation.x = -0.14;
+          const beam = makeMesh(new THREE.CylinderGeometry(0.022, 0.036, 0.36, 10), antlerMat);
+          beam.position.set(0, 0.17, 0);
+          ag.add(beam);
+          const upper = makeMesh(new THREE.CylinderGeometry(0.014, 0.024, 0.28, 8), antlerTipMat);
+          upper.position.set(side * 0.11, 0.36, -0.02);
+          upper.rotation.z = side * -0.62;
+          ag.add(upper);
+          const browTine = makeMesh(new THREE.ConeGeometry(0.018, 0.15, 8), antlerTipMat);
+          browTine.position.set(side * 0.06, 0.22, 0.08);
+          browTine.rotation.x = 0.78;
+          browTine.rotation.z = side * -0.25;
+          ag.add(browTine);
+          const outerTine = makeMesh(new THREE.ConeGeometry(0.017, 0.16, 8), antlerTipMat);
+          outerTine.position.set(side * 0.17, 0.28, -0.04);
+          outerTine.rotation.z = side * -1.1;
+          ag.add(outerTine);
+          head.add(ag);
+        }
+        // Festive red-and-gold collar with tiny golden jingle bells
+        const collarMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.48, metalness: 0.1 });
+        const bellMat = new THREE.MeshStandardMaterial({
+          color: 0xfde047,
+          metalness: 0.92,
+          roughness: 0.16,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.32,
+        });
+        const collar = makeMesh(new THREE.TorusGeometry(0.275, 0.028, 10, 28), collarMat);
+        collar.rotation.x = Math.PI * 0.5;
+        collar.position.set(0, -0.24, 0.01);
+        head.add(collar);
+        for (const ba of [-0.55, 0, 0.55]) {
+          const bell = makeMesh(new THREE.SphereGeometry(ba === 0 ? 0.042 : 0.032, 12, 10), bellMat);
+          bell.position.set(Math.sin(ba) * 0.295, -0.265, Math.cos(ba) * 0.295);
+          head.add(bell);
+        }
       }
 
       // Headgear outfits

@@ -490,6 +490,24 @@ export const HEROES: HeroDef[] = [
     specialColor: '#F472B6',
     radius: 17,
   },
+  {
+    id: 'rudolph',
+    name: 'Roedolf',
+    mapId: 'tundra',
+    unlockLevel: 9999,
+    eventOnly: 'new_year_2027',
+    basicName: 'Hoornmep',
+    specialName: 'Rendiersporen',
+    specialDesc: 'Mept met zijn hoorns, laat gloeiende sporen achter die schade doen en laat zijn belletjes rinkelen.',
+    moveSpeedMult: 1.15,
+    damageBonus: 2.0,
+    reachBonus: 12,
+    cooldownMult: 0.94,
+    specialCooldown: 3.1,
+    accentColor: '#EF4444',
+    specialColor: '#FDE047',
+    radius: 17,
+  },
 ];
 
 interface RawAnimalEntry {
@@ -697,8 +715,22 @@ export function getHeroForMap(mapId: MapId): HeroDef {
   return HEROES.find((h) => h.mapId === mapId) ?? HEROES[0];
 }
 
-export function getUnlockedHeroes(highestLevel: number): HeroId[] {
-  return HEROES.filter((h) => highestLevel >= h.unlockLevel).map((h) => h.id);
+export function isNewYear2027UnlockActive(date: Date = new Date()): boolean {
+  return date.getFullYear() === 2027 && date.getMonth() === 0 && date.getDate() === 1;
+}
+
+export function isNewYear2027Expired(date: Date = new Date()): boolean {
+  const y = date.getFullYear();
+  if (y > 2027) return true;
+  if (y === 2027 && (date.getMonth() > 0 || date.getDate() > 1)) return true;
+  return false;
+}
+
+export function getUnlockedHeroes(highestLevel: number, specialHeroes: HeroId[] = []): HeroId[] {
+  const ownedSpecial = new Set<HeroId>(specialHeroes);
+  return HEROES.filter((h) =>
+    h.eventOnly ? ownedSpecial.has(h.id) : highestLevel >= h.unlockLevel
+  ).map((h) => h.id);
 }
 
 export function getAnimalForLevel(level: number): AnimalDef {
@@ -1272,7 +1304,8 @@ export function getOutfitHeroNames(outfit: OutfitDef): string[] {
 }
 
 export function pickRandomBotLoadout(): { heroId: HeroId; outfitId: OutfitId } {
-  const hero = HEROES[Math.floor(Math.random() * HEROES.length)];
+  const pool = HEROES.filter((h) => !h.eventOnly);
+  const hero = pool[Math.floor(Math.random() * pool.length)] ?? HEROES[0];
   const compatible = OUTFITS.filter((o) => isOutfitCompatible(o.id, hero.id));
   const outfit = compatible[Math.floor(Math.random() * compatible.length)] ?? OUTFITS[0];
   return { heroId: hero.id, outfitId: outfit.id };
@@ -1343,6 +1376,11 @@ export const HERO_UPGRADES: Record<HeroId, HeroUpgradeDef[]> = {
     { id: 'void_fang', name: 'Leegtetand', description: 'Krachtigere schaduwslagen (+0.8 schade/lvl)', stat: 'damage', prices: [580, 1300, 2600], bonusPerLevel: 0.8 },
     { id: 'eclipse_step', name: 'Eclipspas', description: 'Sneller door de schaduw (+7% snelheid/lvl)', stat: 'speed', prices: [540, 1200, 2400], bonusPerLevel: 0.07 },
     { id: 'night_blink', name: 'Nachtflits+', description: 'Kortere wachttijd (-0.42s) op Nachtflits', stat: 'special', prices: [620, 1380, 2760], bonusPerLevel: 0.42 },
+  ],
+  rudolph: [
+    { id: 'antler_power', name: 'Gouden Hoorns', description: 'Hardere hoorn-mep (+0.75 schade/lvl)', stat: 'damage', prices: [420, 960, 1920], bonusPerLevel: 0.75 },
+    { id: 'bell_dash', name: 'Belletjesgalop', description: 'Sneller door de sneeuw (+7% snelheid/lvl)', stat: 'speed', prices: [380, 880, 1760], bonusPerLevel: 0.07 },
+    { id: 'frost_trail', name: 'Sterrenspoor', description: 'Kortere wachttijd (-0.4s) op Rendiersporen', stat: 'special', prices: [460, 1040, 2080], bonusPerLevel: 0.4 },
   ],
 };
 

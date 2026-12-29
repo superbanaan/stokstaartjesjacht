@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Bot,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Compass,
   Download,
@@ -24,12 +26,14 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Vote,
   X,
 } from 'lucide-react';
 import {
   getHeroById,
   getMapForLevel,
   getProfileTitleById,
+  getUnlockedHeroes,
   HEROES,
   MAPS,
 } from '../game/catalog';
@@ -61,7 +65,13 @@ interface TitleOverlayProps {
   equippedHero: HeroId;
   equippedOutfit: OutfitId;
   activeClub: ClubDoc | null;
+  activeLobbyCode?: string | null;
   pendingShowdownCount: number;
+  hasNewsNotification?: boolean;
+  hasClubNotification?: boolean;
+  hasFriendNotification?: boolean;
+  latestUnreadNews?: { id: string; title: string; category: string } | null;
+  onDismissNewsBanner?: () => void;
   isLoggedIn?: boolean;
   canInstallApp: boolean;
   isAppInstalled: boolean;
@@ -70,16 +80,23 @@ interface TitleOverlayProps {
   isTouchDevice: boolean;
   onSignIn?: () => Promise<void>;
   onSelectStartLevel: (level: number) => void;
+  onPlaySpecificLevel?: (level: number) => void;
   onSelectGameMode: (mode: GameMode) => void;
   onCycleHero: () => void;
+  onPrevHero?: () => void;
   onStart: () => void;
   onPlayVsBot: () => void;
+  onOpenLobby: (mode?: 'showdown' | 'duo_survivor') => void;
   onOpenHeroes: () => void;
   onOpenNews: () => void;
   onOpenClubs: () => void;
   onOpenFriends: () => void;
   onOpenProfile: () => void;
   onOpenShop: () => void;
+  onOpenDailyPoll: () => void;
+  dailyPollQuestion: string;
+  dailyPollVoteCount?: number;
+  hasDailyPollNotification?: boolean;
   onOpenLeaderboard: () => void;
   onOpenReview: () => void;
   onInstallApp: () => void;
@@ -119,7 +136,14 @@ const MODE_STYLE: Record<
     border: 'border-rose-400',
     iconBg: 'bg-[#540d1d]',
     text: 'text-rose-300',
-    shortLabel: 'Overleving',
+    shortLabel: 'Overl.',
+  },
+  duo_survivor: {
+    band: 'bg-gradient-to-r from-[#14b8a6] to-[#0f766e]',
+    border: 'border-teal-300',
+    iconBg: 'bg-[#083c38]',
+    text: 'text-teal-200',
+    shortLabel: 'Duo',
   },
   club_arena: {
     band: 'bg-gradient-to-r from-[#10b981] to-[#047857]',
@@ -133,7 +157,7 @@ const MODE_STYLE: Record<
     border: 'border-orange-400',
     iconBg: 'bg-[#5c2007]',
     text: 'text-orange-300',
-    shortLabel: 'Showdown',
+    shortLabel: '1v1',
   },
 };
 
@@ -143,7 +167,13 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   equippedHero,
   equippedOutfit,
   activeClub,
+  activeLobbyCode = null,
   pendingShowdownCount,
+  hasNewsNotification = false,
+  hasClubNotification = false,
+  hasFriendNotification = false,
+  latestUnreadNews = null,
+  onDismissNewsBanner,
   isLoggedIn = false,
   canInstallApp,
   isAppInstalled,
@@ -151,16 +181,23 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   muted,
   onSignIn,
   onSelectStartLevel,
+  onPlaySpecificLevel,
   onSelectGameMode,
   onCycleHero,
+  onPrevHero,
   onStart,
   onPlayVsBot,
+  onOpenLobby,
   onOpenHeroes,
   onOpenNews,
   onOpenClubs,
   onOpenFriends,
   onOpenProfile,
   onOpenShop,
+  onOpenDailyPoll,
+  dailyPollQuestion,
+  dailyPollVoteCount = 0,
+  hasDailyPollNotification = false,
   onOpenLeaderboard,
   onOpenReview,
   onInstallApp,
@@ -170,6 +207,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   const [emote, setEmote] = useState<HeroEmote>('wave');
   const [eventDrawerOpen, setEventDrawerOpen] = useState(false);
   const [biomeListOpen, setBiomeListOpen] = useState(false);
+  const [expandedMapId, setExpandedMapId] = useState<string | null>(null);
+  const [hoodieBannerDismissed, setHoodieBannerDismissed] = useState(false);
 
   const season = getCurrentSeasonTheme();
   const currentLockedLevel = Math.min(
@@ -182,7 +221,10 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   const titleDef = getProfileTitleById(progress.profileTitle);
   const iconId = (progress.profileIcon || 'hoodie_meerkat') as AvatarIconId;
   const checkpointLevel = Math.max(1, progress.lastCheckpointLevel ?? 1);
-  const unlockedHeroesCount = HEROES.filter((h) => h.unlockLevel <= progress.highestLevel).length;
+  const unlockedHeroesCount = getUnlockedHeroes(
+    progress.highestLevel,
+    progress.ownedSpecialHeroes
+  ).length;
 
   // Hoodie skin is exclusively unlocked by signing in with Google
   const shownOutfit: OutfitId =
@@ -213,6 +255,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       icon: <Flame size={19} />,
     },
     {
+      id: 'duo_survivor',
+      label: 'Duo Survivor',
+      sub: '2 spelers · geen bot',
+      icon: <Users size={19} />,
+    },
+    {
       id: 'club_arena',
       label: 'Club Arena',
       sub: activeClub ? `[${activeClub.tag}] Co-op map` : 'Samen spelen',
@@ -221,7 +269,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     {
       id: 'showdown',
       label: 'Showdown',
-      sub: '1v1 Vriend of BOT',
+      sub: '1v1 Vriend (code) of BOT',
       icon: <Swords size={19} />,
       badge: pendingShowdownCount > 0 ? pendingShowdownCount : undefined,
     },
@@ -235,18 +283,33 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     setEventDrawerOpen(false);
     setBiomeListOpen(false);
     if (mode === 'club_arena') onOpenClubs();
+    if (mode === 'duo_survivor') onOpenLobby('duo_survivor');
   };
 
   const playLabel =
     selectedGameMode === 'survival'
       ? 'OVERLEVEN'
-      : selectedGameMode === 'club_arena'
-        ? 'OPEN CLUB'
-        : selectedGameMode === 'showdown'
-          ? 'VS BOT'
-          : 'SPELEN';
+      : selectedGameMode === 'duo_survivor'
+        ? 'OPEN LOBBY'
+        : selectedGameMode === 'club_arena'
+          ? 'OPEN CLUB'
+          : selectedGameMode === 'showdown'
+            ? 'VS BOT'
+            : 'SPELEN';
 
-  // Social / Community right-rail tiles (Winkel is top-left, Helden & Clubs are right above the game card!)
+  const handleMainPlay = () => {
+    if (selectedGameMode === 'duo_survivor') {
+      onOpenLobby('duo_survivor');
+      return;
+    }
+    if (selectedGameMode === 'showdown') {
+      onPlayVsBot();
+      return;
+    }
+    onStart();
+  };
+
+  // Social / Community right-rail tiles (Winkel & Lobby top-left, Helden & Clubs right above the game card!)
   const rightRailTiles: Array<{
     label: string;
     icon: React.ReactNode;
@@ -256,6 +319,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     iconWrap: string;
     tag?: string;
     badgeCount?: number;
+    showDot?: boolean;
   }> = [
     {
       label: 'Vrienden',
@@ -265,6 +329,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       borderBottom: 'border-b-[#074c73]',
       iconWrap: 'bg-[#063c5b] text-[#e0f2fe]',
       badgeCount: pendingShowdownCount > 0 ? pendingShowdownCount : undefined,
+      showDot: hasFriendNotification && pendingShowdownCount === 0,
     },
     {
       label: 'Ranglijst',
@@ -281,7 +346,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       tileBg: 'bg-gradient-to-b from-[#fb7185] to-[#e11d48]',
       borderBottom: 'border-b-[#7d0e28]',
       iconWrap: 'bg-[#660b21] text-[#ffe4e6]',
-      tag: 'VIDEO',
+      showDot: hasNewsNotification,
     },
     {
       label: 'Beoordelen',
@@ -293,46 +358,112 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
     },
   ];
 
+  // Dismissible top banner (never blocks 3D hero!) for unread News OR Google-login Hoodie unlock
+  const showNewsBanner = Boolean(latestUnreadNews);
+  const showHoodieBanner = !showNewsBanner && !isLoggedIn && !hoodieBannerDismissed && Boolean(onSignIn);
+
   const renderMapList = (compact?: boolean) => (
     <div
       className={`${
-        compact ? 'max-h-36 flex gap-1.5 overflow-x-auto' : 'max-h-52 space-y-1 overflow-y-auto'
+        compact ? 'max-h-52 space-y-1.5 overflow-y-auto' : 'max-h-60 space-y-1.5 overflow-y-auto'
       } rounded-xl border-2 border-[#0e0804] bg-[#1a110a] p-2 shadow-xl`}
     >
+      <div className="flex items-center justify-between gap-2 px-1 pb-0.5 text-[10px] font-bold text-amber-200/75">
+        <span>Spelen gaat door bij lvl {currentLockedLevel}</span>
+        {onPlaySpecificLevel && (
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySpecificLevel(currentLockedLevel);
+              setBiomeListOpen(false);
+              setExpandedMapId(null);
+            }}
+            className="rounded bg-amber-500/25 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-black text-amber-200 hover:bg-amber-500/40 cursor-pointer shrink-0"
+          >
+            Naar lvl {currentLockedLevel}
+          </button>
+        )}
+      </div>
       {MAPS.map((m) => {
         const isCurrent = selectedMap.id === m.id;
         const isCompleted = currentLockedLevel > m.endLevel;
+        const isUnlocked = m.startLevel <= currentLockedLevel;
+        const isExpanded = expandedMapId === m.id;
+        const maxLevelInMap = Math.min(m.endLevel, currentLockedLevel);
+        const levelNumbers: number[] = [];
+        if (isUnlocked && isExpanded) {
+          for (let lv = m.startLevel; lv <= maxLevelInMap; lv++) {
+            levelNumbers.push(lv);
+          }
+        }
         return (
-          <button
-            key={m.id}
-            type="button"
-            disabled={!isCurrent}
-            onClick={() => {
-              if (isCurrent) onSelectStartLevel(currentLockedLevel);
-              setBiomeListOpen(false);
-            }}
-            className={`${compact ? 'shrink-0 px-3 py-2' : 'flex w-full items-center justify-between gap-2 px-3 py-2'} rounded-lg border-2 text-left transition ${
-              isCurrent
-                ? 'border-amber-400 bg-amber-500/25 cursor-pointer'
-                : isCompleted
-                  ? 'border-emerald-500/30 bg-emerald-950/30 opacity-70 cursor-not-allowed'
-                  : 'border-white/5 bg-[#241810] opacity-45 cursor-not-allowed'
-            }`}
-          >
-            <div className="min-w-0">
-              <div className="truncate text-xs font-black text-white">{m.name}</div>
-              <div className="text-[10px] font-bold text-amber-200/80 whitespace-nowrap">
-                {isCurrent
-                  ? `Huidig · Lvl ${currentLockedLevel}`
+          <div key={m.id} className="space-y-1">
+            <button
+              type="button"
+              disabled={!isUnlocked}
+              onClick={() => {
+                if (!isUnlocked) return;
+                setExpandedMapId((prev) => (prev === m.id ? null : m.id));
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg border-2 px-3 py-2 text-left transition ${
+                isCurrent
+                  ? 'border-amber-400 bg-amber-500/25 hover:bg-amber-500/35 cursor-pointer'
                   : isCompleted
-                    ? 'Voltooid ✓'
-                    : `Vrij bij lvl ${m.startLevel}`}
+                    ? 'border-emerald-500/40 bg-emerald-950/35 hover:bg-emerald-900/45 cursor-pointer'
+                    : 'border-white/5 bg-[#241810] opacity-45 cursor-not-allowed'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="truncate text-xs font-black text-white">{m.name}</div>
+                <div className="text-[10px] font-bold text-amber-200/80 whitespace-nowrap">
+                  {isCurrent
+                    ? `Huidig · Lvl ${currentLockedLevel}`
+                    : isCompleted
+                      ? `Voltooid ✓ · Lvl ${m.startLevel}–${m.endLevel}`
+                      : `Vrij bij lvl ${m.startLevel}`}
+                </div>
               </div>
-            </div>
-            {!compact && !isCurrent && !isCompleted && (
-              <Lock size={13} className="text-amber-200/50 shrink-0" />
+              {isUnlocked ? (
+                <ChevronDown
+                  size={14}
+                  className={`text-amber-200/80 shrink-0 transition-transform ${
+                    isExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              ) : (
+                <Lock size={13} className="text-amber-200/50 shrink-0" />
+              )}
+            </button>
+            {isUnlocked && isExpanded && (
+              <div className="grid grid-cols-5 gap-1 rounded-lg border border-amber-300/20 bg-[#120b06] p-1.5">
+                {levelNumbers.map((lv) => {
+                  const isNow = lv === currentLockedLevel;
+                  return (
+                    <button
+                      key={lv}
+                      type="button"
+                      onClick={() => {
+                        if (onPlaySpecificLevel) {
+                          onPlaySpecificLevel(lv);
+                        } else {
+                          onSelectStartLevel(lv);
+                        }
+                        setBiomeListOpen(false);
+                        setExpandedMapId(null);
+                      }}
+                      className={`rounded-md border px-1 py-1.5 text-center text-[11px] font-black leading-none transition cursor-pointer ${
+                        isNow
+                          ? 'border-amber-300 bg-amber-500 text-[#1b0e05] hover:brightness-110'
+                          : 'border-emerald-400/35 bg-emerald-900/40 text-emerald-100 hover:bg-emerald-700/60'
+                      }`}
+                    >
+                      {lv}
+                    </button>
+                  );
+                })}
+              </div>
             )}
-          </button>
+          </div>
         );
       })}
     </div>
@@ -468,38 +599,114 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               </button>
             </div>
 
-            {/* WINKEL — Helemaal bovenaan op de linkerzij (net zoals Brawl Stars Shop!) */}
-            <button
-              type="button"
-              onClick={onOpenShop}
-              className="flex w-[178px] items-center gap-2.5 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#8a4d03] bg-gradient-to-b from-[#ffd952] to-[#f59e0b] px-3 py-2 text-left shadow-[0_6px_0_rgba(0,0,0,0.42)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.42)] transition cursor-pointer"
-            >
-              <div className="skew-x-6 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#7a4202] text-[#fff6cc] shadow-inner">
-                <ShoppingBag size={19} strokeWidth={2.5} />
-              </div>
-              <div className="skew-x-6 min-w-0">
-                <div className="text-sm font-black uppercase tracking-tight leading-none text-white drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
-                  Winkel
+            {/* WINKEL — Helemaal bovenaan op de linkerzij */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenShop}
+                className="flex w-[158px] items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#8a4d03] bg-gradient-to-b from-[#ffd952] to-[#f59e0b] px-2.5 py-2 text-left shadow-[0_6px_0_rgba(0,0,0,0.42)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.42)] transition cursor-pointer"
+              >
+                <div className="skew-x-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#7a4202] text-[#fff6cc] shadow-inner">
+                  <ShoppingBag size={17} strokeWidth={2.5} />
                 </div>
-                <div className="mt-0.5 text-[10px] font-extrabold leading-none text-amber-950/85">
-                  Zwaarden &amp; skins
+                <div className="skew-x-6 min-w-0">
+                  <div className="text-[13px] font-black uppercase tracking-tight leading-none text-white drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
+                    Winkel
+                  </div>
+                  <div className="mt-0.5 text-[9.5px] font-extrabold leading-none text-amber-950/85">
+                    Skins &amp; wapens
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+
+              {/* ALWAYS-VISIBLE LOBBY (code-based Showdown & Duo Survivor!) */}
+              <button
+                type="button"
+                onClick={() => onOpenLobby(selectedGameMode === 'duo_survivor' ? 'duo_survivor' : 'showdown')}
+                className="relative flex w-[158px] items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#0d4d48] bg-gradient-to-b from-[#2dd4bf] to-[#0d9488] px-2.5 py-2 text-left shadow-[0_6px_0_rgba(0,0,0,0.42)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.42)] transition cursor-pointer"
+              >
+                <div className="skew-x-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#073a36] text-[#ccfbf1] shadow-inner">
+                  <Swords size={17} strokeWidth={2.5} />
+                </div>
+                <div className="skew-x-6 min-w-0">
+                  <div className="text-[13px] font-black uppercase tracking-tight leading-none text-white drop-shadow-[0_1.5px_0_rgba(0,0,0,0.55)]">
+                    Lobby
+                  </div>
+                  <div className="mt-0.5 truncate text-[9.5px] font-extrabold leading-none text-teal-950/90">
+                    {activeLobbyCode ? `Code: ${activeLobbyCode}` : 'Code & opties'}
+                  </div>
+                </div>
+              </button>
+            </div>
           </div>
 
-          {/* Top-Center: Crisp Seasonal Badge & Title */}
-          <div className="pointer-events-none flex flex-col items-center">
+          {/* Top-Center: Crisp Seasonal Badge & Title + Dismissible Notification Banner */}
+          <div className="pointer-events-none flex flex-col items-center max-w-md">
             <div className="font-display text-2xl lg:text-3xl font-black tracking-tight text-amber-300 drop-shadow-[0_3px_0_#1f1005] leading-none">
               DIERENWACHT
             </div>
-            <div
-              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border-2 border-[#120b06] bg-[#1e140c]/92 px-2.5 py-0.5 text-[11px] font-black tracking-wide shadow"
-              style={{ color: season.accentHex }}
-            >
-              <span>{season.emoji}</span>
-              <span>{season.label}</span>
-            </div>
+
+            {/* Dismissible News Alert Banner */}
+            {showNewsBanner && latestUnreadNews && (
+              <div className="pointer-events-auto mt-2.5 flex items-center gap-2 rounded-2xl border-2 border-rose-400/80 bg-[#2a1016]/95 px-3 py-2 text-left shadow-xl animate-rise max-w-sm">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-400 animate-pulse" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[9px] font-black uppercase tracking-wider text-rose-300">
+                    Nieuw · {latestUnreadNews.category}
+                  </div>
+                  <div className="truncate text-xs font-black text-white">
+                    {latestUnreadNews.title}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenNews}
+                  className="shrink-0 rounded-lg bg-rose-500 px-2.5 py-1 text-[10px] font-black uppercase text-white hover:bg-rose-400 cursor-pointer"
+                >
+                  Bekijken
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDismissNewsBanner?.()}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/10 text-rose-100 hover:bg-white/20 cursor-pointer"
+                  aria-label="Sluit nieuwsmelding"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            {/* Dismissible Google Login Hoodie Unlock Banner */}
+            {showHoodieBanner && onSignIn && (
+              <div className="pointer-events-auto mt-2.5 flex items-center gap-2.5 rounded-2xl border-2 border-orange-400/80 bg-[#2d180a]/95 px-3 py-2 text-left shadow-xl animate-rise max-w-sm">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-500/25 text-orange-300 border border-orange-400/50">
+                  <Shirt size={16} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-orange-300">
+                    Gratis skin unlocken!
+                  </div>
+                  <div className="text-[11px] font-bold text-amber-50 leading-tight">
+                    Log in en krijg direct de Grijze hoodie.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onSignIn()}
+                  className="shrink-0 rounded-lg bg-gradient-to-b from-orange-400 to-orange-600 px-2.5 py-1.5 text-[10px] font-black uppercase text-white hover:brightness-110 cursor-pointer"
+                >
+                  Inloggen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHoodieBannerDismissed(true)}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/10 text-amber-100 hover:bg-white/20 cursor-pointer"
+                  aria-label="Sluit melding"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Top-Right: Chunky Currency Bars + Audio Controls */}
@@ -539,8 +746,36 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </div>
         </header>
 
-        {/* MIDDLE RIGHT: Clean Social & Extra Tiles (Vrienden, Ranglijst, Nieuws, Beoordelen, App) */}
-        <div className="flex items-center justify-end my-auto">
+        {/* MIDDLE ROW: Compact Daily Poll (left, between Winkel/Lobby & Helden/Club) + Social Tiles (right) */}
+        <div className="flex items-center justify-between my-auto gap-4">
+          <div className="pointer-events-auto w-[166px] lg:w-[180px] shrink-0">
+            <button
+              type="button"
+              onClick={onOpenDailyPoll}
+              className="relative flex w-full flex-col gap-1 -skew-x-3 rounded-2xl border-2 border-[#120b06] border-b-[5px] border-b-[#4c1d95] bg-gradient-to-b from-[#8b5cf6] via-[#6d28d9] to-[#5b21b6] px-3 py-2.5 text-left text-white shadow-[0_6px_0_rgba(0,0,0,0.42)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.42)] transition cursor-pointer"
+            >
+              {hasDailyPollNotification && (
+                <span className="skew-x-3 absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-[#0e0804] bg-rose-500 shadow animate-pulse" />
+              )}
+              <div className="skew-x-3 flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-tight leading-none text-amber-200 drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">
+                  <Vote size={14} strokeWidth={2.6} /> Stemactie
+                </span>
+                {dailyPollVoteCount > 0 && (
+                  <span className="rounded bg-black/30 px-1.5 py-0.5 text-[9px] font-black text-purple-100 leading-none">
+                    {dailyPollVoteCount}
+                  </span>
+                )}
+              </div>
+              <div className="skew-x-3 line-clamp-2 text-[11px] font-bold leading-snug text-white/95">
+                {dailyPollQuestion}
+              </div>
+              <div className="skew-x-3 text-[9.5px] font-black uppercase tracking-wider text-purple-100/85">
+                {hasDailyPollNotification ? 'Stem vandaag →' : 'Bekijk uitslag →'}
+              </div>
+            </button>
+          </div>
+
           <nav className="pointer-events-auto flex flex-col gap-2.5 w-[160px] lg:w-[172px]">
             {rightRailTiles.map((tile) => (
               <button
@@ -568,6 +803,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                   <span className="skew-x-6 absolute -top-2 -left-2 flex h-5 min-w-[20px] items-center justify-center rounded-md border-2 border-[#120b06] bg-red-500 px-1 text-[10px] font-black text-white shadow">
                     {tile.badgeCount}
                   </span>
+                )}
+                {tile.showDot && (
+                  <span
+                    aria-label="Nieuwe melding"
+                    className="skew-x-6 absolute -top-1.5 -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-[#120b06] bg-red-500 shadow animate-pulse"
+                  />
                 )}
               </button>
             ))}
@@ -654,16 +895,19 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               </div>
             )}
 
-            {/* Pop-up Locked Map Progress List */}
+            {/* Pop-up Map & Explicit Level Replay Picker */}
             {biomeListOpen && !eventDrawerOpen && (
               <div className="mb-2.5">
                 <div className="mb-1 flex items-center justify-between px-1">
                   <span className="text-[10px] font-black uppercase tracking-wider text-amber-200 drop-shadow">
-                    Mappen ({MAPS.length}) · Huidig lvl {currentLockedLevel}
+                    Levels kiezen · Huidig lvl {currentLockedLevel}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setBiomeListOpen(false)}
+                    onClick={() => {
+                      setBiomeListOpen(false);
+                      setExpandedMapId(null);
+                    }}
                     className="rounded bg-[#1a110a] border border-amber-300/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 cursor-pointer"
                   >
                     Sluit
@@ -696,7 +940,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               <button
                 type="button"
                 onClick={onOpenClubs}
-                className="flex items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#04523b] bg-gradient-to-b from-[#34d399] to-[#059669] px-2.5 py-2 text-left text-white shadow-[0_6px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.4)] transition cursor-pointer"
+                className="relative flex items-center gap-2 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[5px] border-b-[#04523b] bg-gradient-to-b from-[#34d399] to-[#059669] px-2.5 py-2 text-left text-white shadow-[0_6px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_rgba(0,0,0,0.4)] transition cursor-pointer"
               >
                 <div className="skew-x-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/30 bg-[#03422e] text-[#d1fae5] shadow-inner">
                   <Users size={17} strokeWidth={2.5} />
@@ -709,6 +953,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                     {activeClub ? `[${activeClub.tag}]` : 'Chat & arena'}
                   </div>
                 </div>
+                {hasClubNotification && (
+                  <span
+                    aria-label="Nieuw clubbericht"
+                    className="skew-x-6 absolute -top-1.5 -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-[#120b06] bg-red-500 shadow animate-pulse"
+                  />
+                )}
               </button>
             </div>
 
@@ -751,6 +1001,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 </span>
                 <button
                   type="button"
+                  title="Kies een specifiek eerder level"
                   onClick={() => {
                     setEventDrawerOpen(false);
                     setBiomeListOpen((v) => !v);
@@ -793,8 +1044,32 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
           {/* Bottom-Center: Hero Nameplate & Emote Controls under pedestal */}
           <div className="pointer-events-auto flex flex-col items-center gap-1.5 min-w-0">
-            <div className="text-sm font-black uppercase tracking-wider text-amber-100 drop-shadow-[0_2px_0_#1a0f07]">
-              {heroDef.name}
+            <div className="flex items-center justify-center gap-2.5">
+              {unlockedHeroesCount > 1 && (
+                <button
+                  type="button"
+                  onClick={onPrevHero ?? onCycleHero}
+                  aria-label="Vorige held"
+                  title="Vorige held"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#362314] text-amber-300 shadow-[0_3px_0_rgba(0,0,0,0.4)] hover:bg-[#4a311d] active:translate-y-0.5 transition cursor-pointer"
+                >
+                  <ChevronLeft size={18} strokeWidth={3} />
+                </button>
+              )}
+              <div className="min-w-[110px] text-center text-sm font-black uppercase tracking-wider text-amber-100 drop-shadow-[0_2px_0_#1a0f07]">
+                {heroDef.name}
+              </div>
+              {unlockedHeroesCount > 1 && (
+                <button
+                  type="button"
+                  onClick={onCycleHero}
+                  aria-label="Volgende held"
+                  title="Volgende held"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#362314] text-amber-300 shadow-[0_3px_0_rgba(0,0,0,0.4)] hover:bg-[#4a311d] active:translate-y-0.5 transition cursor-pointer"
+                >
+                  <ChevronRight size={18} strokeWidth={3} />
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               <button
@@ -825,15 +1100,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               >
                 <Sparkles size={13} className="text-yellow-300" /> Juichen
               </button>
-              {unlockedHeroesCount > 1 && (
-                <button
-                  type="button"
-                  onClick={onCycleHero}
-                  className="rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-[#362314] px-2.5 py-1.5 text-[11px] font-black text-amber-300 hover:bg-[#462f1c] active:translate-y-0.5 cursor-pointer whitespace-nowrap"
-                >
-                  Volgende held
-                </button>
-              )}
               {!isLoggedIn && onSignIn && (
                 <button
                   type="button"
@@ -853,25 +1119,35 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                 Checkpoint: Lvl {checkpointLevel}
               </div>
             )}
-            {selectedGameMode === 'showdown' && (
+            {(selectedGameMode === 'showdown' || selectedGameMode === 'duo_survivor') && (
               <button
                 type="button"
-                onClick={onOpenFriends}
-                className="flex w-full items-center justify-center gap-2 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-gradient-to-b from-sky-400 to-sky-600 px-4 py-2 text-xs font-black uppercase tracking-wide text-white shadow-[0_5px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 transition cursor-pointer"
+                onClick={() =>
+                  onOpenLobby(selectedGameMode === 'duo_survivor' ? 'duo_survivor' : 'showdown')
+                }
+                className="flex w-full items-center justify-center gap-2 -skew-x-6 rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-gradient-to-b from-teal-400 to-teal-600 px-4 py-2 text-xs font-black uppercase tracking-wide text-white shadow-[0_5px_0_rgba(0,0,0,0.4)] hover:brightness-110 active:translate-y-0.5 transition cursor-pointer"
               >
-                <UserPlus size={15} className="skew-x-6" />
-                <span className="skew-x-6 whitespace-nowrap">Daag vriend uit (1v1)</span>
+                <Swords size={15} className="skew-x-6" />
+                <span className="skew-x-6 whitespace-nowrap">
+                  {activeLobbyCode
+                    ? `Lobby ${activeLobbyCode} openen`
+                    : selectedGameMode === 'duo_survivor'
+                      ? 'Duo lobby-code maken'
+                      : 'Lobby-code & opties'}
+                </span>
               </button>
             )}
             <button
               type="button"
-              onClick={selectedGameMode === 'showdown' ? onPlayVsBot : onStart}
+              onClick={handleMainPlay}
               className="group relative flex w-full items-center justify-center gap-2.5 -skew-x-6 rounded-2xl border-[3px] border-[#1f0c03] border-b-[7px] border-b-[#421906] bg-gradient-to-b from-[#F48422] via-[#C94F12] to-[#7A320E] px-6 py-4 text-2xl font-black uppercase tracking-wider text-white shadow-[0_8px_0_rgba(0,0,0,0.48)] hover:from-[#FF9633] hover:via-[#DA5C1B] hover:to-[#8C3B12] active:translate-y-1 active:shadow-[0_3px_0_rgba(0,0,0,0.48)] transition cursor-pointer"
             >
               <span className="pointer-events-none absolute inset-x-3 top-1 h-2 rounded-full bg-white/25" />
               <span className="skew-x-6 drop-shadow-[0_2px_0_rgba(0,0,0,0.55)]">
                 {selectedGameMode === 'showdown' ? (
                   <Bot size={26} />
+                ) : selectedGameMode === 'duo_survivor' ? (
+                  <Users size={26} />
                 ) : (
                   <Play size={26} fill="currentColor" />
                 )}
@@ -932,31 +1208,127 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             </div>
           </div>
 
-          {/* Mobile Top Row: Winkel tile at top-left + Season chip on right */}
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={onOpenShop}
-              className="inline-flex items-center gap-1.5 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#8a4d03] bg-gradient-to-b from-[#ffd952] to-[#f59e0b] px-3 py-1.5 text-white shadow cursor-pointer"
-            >
-              <ShoppingBag size={14} strokeWidth={2.5} className="skew-x-6 text-[#6e3a02]" />
-              <span className="skew-x-6 text-xs font-black uppercase drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">
-                Winkel
-              </span>
-            </button>
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-[#0e0804] bg-[#1e140c]/92 px-2.5 py-1 text-[10px] font-black shadow">
-              <span className="text-amber-100">{heroDef.name}</span>
-              <span className="text-amber-300/60">•</span>
-              <span style={{ color: season.accentHex }}>
-                {season.emoji} {season.label}
-              </span>
+          {/* Mobile Top Row: Winkel + ALWAYS-VISIBLE Lobby + Season chip */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenShop}
+                className="inline-flex items-center gap-1 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#8a4d03] bg-gradient-to-b from-[#ffd952] to-[#f59e0b] px-2.5 py-1.5 text-white shadow cursor-pointer"
+              >
+                <ShoppingBag size={13} strokeWidth={2.5} className="skew-x-6 text-[#6e3a02]" />
+                <span className="skew-x-6 text-[11px] font-black uppercase drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">
+                  Winkel
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenLobby(selectedGameMode === 'duo_survivor' ? 'duo_survivor' : 'showdown')
+                }
+                className="inline-flex items-center gap-1 -skew-x-6 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#0d4d48] bg-gradient-to-b from-[#2dd4bf] to-[#0d9488] px-2.5 py-1.5 text-white shadow cursor-pointer"
+              >
+                <Swords size={13} strokeWidth={2.5} className="skew-x-6 text-[#073a36]" />
+                <span className="skew-x-6 text-[11px] font-black uppercase drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">
+                  {activeLobbyCode ? activeLobbyCode : 'Lobby'}
+                </span>
+              </button>
             </div>
           </div>
+
+          {/* Mobile Compact Daily Poll Row */}
+          <button
+            type="button"
+            onClick={onOpenDailyPoll}
+            className="relative flex w-full items-center gap-2 rounded-xl border-2 border-[#120b06] border-b-[3px] border-b-[#4c1d95] bg-gradient-to-r from-[#7c3aed] to-[#5b21b6] px-2.5 py-1.5 text-left text-white shadow cursor-pointer"
+          >
+            <Vote size={14} strokeWidth={2.5} className="shrink-0 text-amber-200" />
+            <span className="min-w-0 flex-1 truncate text-[11px] font-black">
+              {dailyPollQuestion}
+            </span>
+            <span className="shrink-0 rounded bg-black/25 px-1.5 py-0.5 text-[9px] font-black uppercase text-amber-200">
+              Stem
+            </span>
+            {hasDailyPollNotification && (
+              <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-[#0e0804] bg-rose-500 animate-pulse" />
+            )}
+          </button>
+
+          {/* Mobile Dismissible Banner (News or Hoodie Login) */}
+          {showNewsBanner && latestUnreadNews && (
+            <div className="flex items-center gap-2 rounded-xl border-2 border-rose-400/80 bg-[#2a1016]/95 px-2.5 py-1.5 shadow-lg">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-rose-400 animate-pulse" />
+              <div className="min-w-0 flex-1 truncate text-[11px] font-black text-white">
+                {latestUnreadNews.title}
+              </div>
+              <button
+                type="button"
+                onClick={onOpenNews}
+                className="shrink-0 rounded-md bg-rose-500 px-2 py-0.5 text-[9.5px] font-black uppercase text-white cursor-pointer"
+              >
+                Bekijk
+              </button>
+              <button
+                type="button"
+                onClick={() => onDismissNewsBanner?.()}
+                className="shrink-0 text-rose-200 cursor-pointer"
+                aria-label="Sluit melding"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {showHoodieBanner && onSignIn && (
+            <div className="flex items-center gap-2 rounded-xl border-2 border-orange-400/80 bg-[#2d180a]/95 px-2.5 py-1.5 shadow-lg">
+              <Shirt size={14} className="shrink-0 text-orange-300" />
+              <div className="min-w-0 flex-1 truncate text-[10.5px] font-bold text-amber-50">
+                Log in voor de Grijze hoodie!
+              </div>
+              <button
+                type="button"
+                onClick={() => void onSignIn()}
+                className="shrink-0 rounded-md bg-orange-500 px-2 py-0.5 text-[9.5px] font-black uppercase text-white cursor-pointer"
+              >
+                Inloggen
+              </button>
+              <button
+                type="button"
+                onClick={() => setHoodieBannerDismissed(true)}
+                className="shrink-0 text-amber-200 cursor-pointer"
+                aria-label="Sluit melding"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
         </header>
 
-        {/* Mobile Center: emotes tucked neatly above footer */}
-        <div className="flex-1 flex flex-col items-center justify-end py-1 px-3">
+        {/* Mobile Center: hero switcher arrows & emotes tucked neatly above footer */}
+        <div className="flex-1 flex flex-col items-center justify-end py-1 px-3 gap-1.5">
+          {unlockedHeroesCount > 1 && (
+            <div className="pointer-events-auto flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={onPrevHero ?? onCycleHero}
+                aria-label="Vorige held"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#0e0804] bg-[#362314] text-amber-300 cursor-pointer"
+              >
+                <ChevronLeft size={16} strokeWidth={3} />
+              </button>
+              <span className="min-w-[96px] text-center text-xs font-black uppercase tracking-wide text-amber-100 drop-shadow-[0_1.5px_0_#1a0f07]">
+                {heroDef.name}
+              </span>
+              <button
+                type="button"
+                onClick={onCycleHero}
+                aria-label="Volgende held"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#0e0804] bg-[#362314] text-amber-300 cursor-pointer"
+              >
+                <ChevronRight size={16} strokeWidth={3} />
+              </button>
+            </div>
+          )}
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 mb-1">
             <button
               type="button"
@@ -979,15 +1351,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             >
               <Sword size={12} className="text-orange-300" /> Aanval
             </button>
-            {unlockedHeroesCount > 1 && (
-              <button
-                type="button"
-                onClick={onCycleHero}
-                className="rounded-lg border-2 border-[#0e0804] bg-[#362314] px-2 py-1 text-[10px] font-black text-amber-300 cursor-pointer"
-              >
-                Volgende
-              </button>
-            )}
             {!isLoggedIn && onSignIn && (
               <button
                 type="button"
@@ -1018,10 +1381,16 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             <button
               type="button"
               onClick={onOpenClubs}
-              className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#04523b] bg-gradient-to-b from-[#34d399] to-[#059669] py-2 text-xs font-black uppercase text-white shadow cursor-pointer"
+              className="relative flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#120b06] border-b-[4px] border-b-[#04523b] bg-gradient-to-b from-[#34d399] to-[#059669] py-2 text-xs font-black uppercase text-white shadow cursor-pointer"
             >
               <Users size={15} strokeWidth={2.5} />
               <span className="truncate">{activeClub ? `Club [${activeClub.tag}]` : 'Club'}</span>
+              {hasClubNotification && (
+                <span
+                  aria-label="Nieuw clubbericht"
+                  className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-[#120b06] bg-red-500 animate-pulse"
+                />
+              )}
             </button>
           </div>
 
@@ -1055,17 +1424,24 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
           {biomeListOpen && !eventDrawerOpen && renderMapList(true)}
 
-          {selectedGameMode === 'showdown' && (
+          {(selectedGameMode === 'showdown' || selectedGameMode === 'duo_survivor') && (
             <button
               type="button"
-              onClick={onOpenFriends}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-gradient-to-b from-sky-400 to-sky-600 py-1.5 text-[11px] font-black uppercase text-white cursor-pointer"
+              onClick={() =>
+                onOpenLobby(selectedGameMode === 'duo_survivor' ? 'duo_survivor' : 'showdown')
+              }
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#0e0804] border-b-[3px] bg-gradient-to-b from-teal-400 to-teal-600 py-1.5 text-[11px] font-black uppercase text-white cursor-pointer"
             >
-              <UserPlus size={14} /> Daag vriend uit (1v1)
+              <Swords size={14} />{' '}
+              {activeLobbyCode
+                ? `Lobby ${activeLobbyCode} openen`
+                : selectedGameMode === 'duo_survivor'
+                  ? 'Duo lobby-code maken'
+                  : 'Lobby-code & opties'}
             </button>
           )}
 
-          {/* Event Slot + Giant SPELEN Button */}
+          {/* Event Slot + Explicit Level Picker + Giant SPELEN Button */}
           <div className="flex items-stretch gap-2">
             <button
               type="button"
@@ -1098,10 +1474,31 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
             <button
               type="button"
-              onClick={selectedGameMode === 'showdown' ? onPlayVsBot : onStart}
+              aria-label="Kies eerder level"
+              onClick={() => {
+                setEventDrawerOpen(false);
+                setBiomeListOpen((v) => !v);
+              }}
+              className="shrink-0 flex flex-col items-center justify-center rounded-xl border-2 border-[#0e0804] border-b-[4px] bg-[#2a1c12] px-2.5 py-1.5 text-amber-200 hover:bg-[#3a2719] cursor-pointer"
+            >
+              <MapPin size={13} />
+              <span className="mt-0.5 text-[10px] font-black leading-none">
+                Lvl {currentLockedLevel}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleMainPlay}
               className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#1f0c03] border-b-[5px] border-b-[#421906] bg-gradient-to-b from-[#F48422] via-[#C94F12] to-[#7A320E] px-5 py-2.5 text-base font-black uppercase tracking-wide text-white shadow-lg cursor-pointer whitespace-nowrap"
             >
-              {selectedGameMode === 'showdown' ? <Bot size={18} /> : <Play size={18} fill="currentColor" />}
+              {selectedGameMode === 'showdown' ? (
+                <Bot size={18} />
+              ) : selectedGameMode === 'duo_survivor' ? (
+                <Users size={18} />
+              ) : (
+                <Play size={18} fill="currentColor" />
+              )}
               {playLabel}
             </button>
           </div>
@@ -1123,6 +1520,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                   <span className="absolute -top-1 -right-1 rounded-full border border-[#0e0804] bg-red-500 px-1 text-[9px] font-black text-white">
                     {tile.badgeCount}
                   </span>
+                )}
+                {tile.showDot && (
+                  <span
+                    aria-label="Nieuwe melding"
+                    className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full border border-[#0e0804] bg-red-500 animate-pulse"
+                  />
                 )}
               </button>
             ))}

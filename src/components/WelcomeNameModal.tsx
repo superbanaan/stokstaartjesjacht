@@ -49,7 +49,7 @@ export const WelcomeNameModal: React.FC<WelcomeNameModalProps> = ({
             Welkom bij Dierenwacht!
           </h2>
           <p className="mt-1.5 text-xs leading-relaxed text-amber-100/75 max-w-xs">
-            Kies jouw vaste spelersnaam. Die wordt altijd automatisch gebruikt bij al je scores, clubs, vrienden en duels.
+            Kies jouw spelersnaam. Die wordt met een cookie onthouden, zodat je hem maar één keer hoeft in te vullen.
           </p>
         </div>
 

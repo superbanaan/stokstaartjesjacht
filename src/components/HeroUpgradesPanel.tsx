@@ -17,6 +17,7 @@ import {
   getHeroUpgradeLevel,
   getMapById,
   getUnlockedHeroes,
+  isNewYear2027Expired,
   HERO_UPGRADES,
   HEROES,
   isOutfitCompatible,
@@ -92,7 +93,7 @@ export const HeroUpgradesPanel: React.FC<HeroUpgradesPanelProps> = ({
 
   if (!open) return null;
 
-  const unlockedSet = new Set(getUnlockedHeroes(progress.highestLevel));
+  const unlockedSet = new Set(getUnlockedHeroes(progress.highestLevel, progress.ownedSpecialHeroes));
   const activeHero = HEROES[activeIdx] ?? HEROES[0];
   const unlocked = unlockedSet.has(activeHero.id);
   const isEquipped = progress.equippedHero === activeHero.id;
@@ -204,7 +205,10 @@ export const HeroUpgradesPanel: React.FC<HeroUpgradesPanelProps> = ({
                     </h3>
                     {!unlocked && (
                       <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/40 bg-[#1a110a] px-2 py-0.5 text-[11px] font-black text-amber-300">
-                        <Lock size={11} /> Level {activeHero.unlockLevel}
+                        <Lock size={11} />{' '}
+                        {activeHero.eventOnly === 'new_year_2027'
+                          ? 'Alleen 1 jan 2027'
+                          : `Level ${activeHero.unlockLevel}`}
                       </span>
                     )}
                     {unlocked && isEquipped && (
@@ -228,7 +232,19 @@ export const HeroUpgradesPanel: React.FC<HeroUpgradesPanelProps> = ({
                     </div>
                   ) : (
                     <p className="mt-2 text-xs sm:text-sm font-bold text-amber-200/75">
-                      Speel door naar <span className="text-amber-300">level {activeHero.unlockLevel}</span> ({mapDef.name}) om deze held vrij te spelen!
+                      {activeHero.eventOnly === 'new_year_2027' ? (
+                        isNewYear2027Expired() ? (
+                          'Deze unieke Nieuwjaarsheld is niet meer verkrijgbaar (was alleen op 1 januari 2027).'
+                        ) : (
+                          <>
+                            Speel op <span className="text-red-300">1 januari 2027</span> (dit ene Nieuwjaar) om Roedolf voor altijd vrij te spelen! Daarna nooit meer.
+                          </>
+                        )
+                      ) : (
+                        <>
+                          Speel door naar <span className="text-amber-300">level {activeHero.unlockLevel}</span> ({mapDef.name}) om deze held vrij te spelen!
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
@@ -346,7 +362,11 @@ export const HeroUpgradesPanel: React.FC<HeroUpgradesPanelProps> = ({
                       {isOpen ? hero.name : '???'}
                     </div>
                     <div className="text-[9px] font-bold text-amber-200/80 leading-none">
-                      {isOpen ? `${totalUp}/9 upg` : `Lvl ${hero.unlockLevel}`}
+                      {isOpen
+                        ? `${totalUp}/9 upg`
+                        : hero.eventOnly === 'new_year_2027'
+                        ? '1 jan 2027'
+                        : `Lvl ${hero.unlockLevel}`}
                     </div>
                   </button>
                 );

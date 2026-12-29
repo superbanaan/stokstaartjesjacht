@@ -195,6 +195,7 @@ const VALID_HEROES = new Set<string>([
   'crystal_lynx',
   'sky_griffin',
   'eclipse_panther',
+  'rudolph',
 ]);
 
 const VALID_OUTFITS = new Set<string>([

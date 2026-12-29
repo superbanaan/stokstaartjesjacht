@@ -92,8 +92,19 @@ export function GameHud({
               <span className="text-orange-300">
                 {hud.showdownOppKos ?? 0} {hud.isBotShowdown ? 'BOT' : hud.showdownOpponentName ?? 'Vriend'}
               </span>
+              {(hud.showdownTargetRounds ?? 0) > 0 && (
+                <span className="text-[10px] font-bold text-amber-200/75">
+                  (tot {hud.showdownTargetRounds})
+                </span>
+              )}
+              {hud.showdownTimeLeftSeconds !== null && hud.showdownTimeLeftSeconds !== undefined && (
+                <span className="inline-flex items-center gap-1 rounded bg-black/35 px-1.5 py-0.5 font-mono-num text-[11px] text-sky-300">
+                  <Timer className="w-3 h-3" />
+                  {formatSurvivalTime(hud.showdownTimeLeftSeconds)}
+                </span>
+              )}
             </div>
-          ) : hud.gameMode === 'survival' ? (
+          ) : hud.gameMode === 'survival' || hud.gameMode === 'duo_survivor' ? (
             <>
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/45 bg-[#2d170b]/90 px-2.5 py-1 text-xs sm:text-sm font-black font-mono-num text-[#FFE14D] shadow whitespace-nowrap">
                 <Timer className="w-3.5 h-3.5 text-rose-300 shrink-0" />
@@ -103,8 +114,24 @@ export function GameHud({
                 ·
               </span>
               <div className="hidden sm:block text-xs font-bold text-[#FFF8EB]/90 whitespace-nowrap">
-                Overleving · Golf {hud.round}
+                {hud.gameMode === 'duo_survivor' ? 'Duo' : 'Overleving'} · Golf {hud.round}
               </div>
+              {hud.gameMode === 'duo_survivor' && hud.duoPartnerName && (
+                <div
+                  className={`hidden md:inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-black whitespace-nowrap ${
+                    hud.duoPartnerDown
+                      ? 'border-red-400/50 bg-red-950/60 text-red-200'
+                      : 'border-emerald-400/50 bg-emerald-950/60 text-emerald-200'
+                  }`}
+                >
+                  <span>{hud.duoPartnerName}:</span>
+                  <span>
+                    {hud.duoPartnerDown
+                      ? 'Neer'
+                      : `${hud.duoPartnerHp ?? 0}/${hud.duoPartnerMaxHp || '?'} ♥`}
+                  </span>
+                </div>
+              )}
               <span className="text-[#FFF8EB]/30 text-xs hidden md:inline" aria-hidden="true">
                 ·
               </span>

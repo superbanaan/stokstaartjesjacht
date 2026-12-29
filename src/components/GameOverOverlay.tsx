@@ -26,7 +26,7 @@ export function GameOverOverlay({
   onOpenLeaderboard,
   onTitle,
 }: GameOverOverlayProps) {
-  const isSurvival = hud.gameMode === 'survival';
+  const isSurvival = hud.gameMode === 'survival' || hud.gameMode === 'duo_survivor';
   const showCheckpoint = !isSurvival && hud.gameMode !== 'showdown' && checkpointLevel > 1;
   const runSeconds = Math.floor(hud.survivalSeconds ?? 0);
   const displayBestSec = Math.max(bestSurvivalSeconds, runSeconds);
