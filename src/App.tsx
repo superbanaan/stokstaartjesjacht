@@ -17,7 +17,7 @@ import { ReviewModal } from './components/ReviewModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { WelcomeNameModal } from './components/WelcomeNameModal';
-import { auth, testConnection } from './firebase/config';
+import { auth } from './firebase/config';
 import {
   signInForLeaderboard,
   signOutLeaderboard,
@@ -488,7 +488,6 @@ export default function App() {
     };
     checkTouch();
     window.addEventListener('resize', checkTouch);
-    void testConnection();
     // One-time New Year 2027 exclusive hero unlock: Roedolf (ONLY on 2027-01-01)
     if (isNewYear2027UnlockActive()) {
       const currNy = progressRef.current;
@@ -504,84 +503,96 @@ export default function App() {
         engineRef.current?.applyProgress(nextProg);
       }
     }
-    const unsubAuth = onAuthStateChanged(auth, (u) => {
-      setAuthUser(u);
-      authUserRef.current = u;
-      if (u) {
-        // Unlock exclusive Grijze hoodie skin automatically upon Google sign-in
-        const curr = progressRef.current;
-        if (!curr.ownedOutfits.includes('grey_hoodie')) {
-          const nextProg: PlayerProgress = {
-            ...curr,
-            ownedOutfits: [...curr.ownedOutfits, 'grey_hoodie'],
-          };
-          progressRef.current = nextProg;
-          setProgress(nextProg);
-          saveProgress(nextProg);
-          engineRef.current?.applyProgress(nextProg);
-        }
-        const storedClubId = (() => {
-          try {
-            return localStorage.getItem('dierenwacht_club_id') || '';
-          } catch {
-            return '';
+    let unsubAuth: (() => void) | null = null;
+    const authTimer = window.setTimeout(() => {
+      try {
+        unsubAuth = onAuthStateChanged(auth, (u) => {
+          setAuthUser(u);
+          authUserRef.current = u;
+          if (u) {
+            // Unlock exclusive Grijze hoodie skin automatically upon Google sign-in
+            const curr = progressRef.current;
+            if (!curr.ownedOutfits.includes('grey_hoodie')) {
+              const nextProg: PlayerProgress = {
+                ...curr,
+                ownedOutfits: [...curr.ownedOutfits, 'grey_hoodie'],
+              };
+              progressRef.current = nextProg;
+              setProgress(nextProg);
+              saveProgress(nextProg);
+              engineRef.current?.applyProgress(nextProg);
+            }
+            const storedClubId = (() => {
+              try {
+                return localStorage.getItem('dierenwacht_club_id') || '';
+              } catch {
+                return '';
+              }
+            })();
+            if (storedClubId) {
+              void fetchClubById(storedClubId)
+                .then((c) => {
+                  if (c) setActiveClub(c);
+                })
+                .catch(() => {});
+            }
+          } else {
+            setActiveClub(null);
+            // Keep grey_hoodie exclusive to signed-in Google accounts
+            const curr = progressRef.current;
+            if (curr.equippedOutfit === 'grey_hoodie' || curr.ownedOutfits.includes('grey_hoodie')) {
+              const nextProg: PlayerProgress = {
+                ...curr,
+                ownedOutfits: curr.ownedOutfits.filter((id) => id !== 'grey_hoodie'),
+                equippedOutfit: curr.equippedOutfit === 'grey_hoodie' ? 'default' : curr.equippedOutfit,
+              };
+              progressRef.current = nextProg;
+              setProgress(nextProg);
+              saveProgress(nextProg);
+              engineRef.current?.applyProgress(nextProg);
+            }
           }
-        })();
-        if (storedClubId) {
-          void fetchClubById(storedClubId)
-            .then((c) => {
-              if (c) setActiveClub(c);
-            })
-            .catch(() => {});
-        }
-      } else {
-        setActiveClub(null);
-        // Keep grey_hoodie exclusive to signed-in Google accounts
-        const curr = progressRef.current;
-        if (curr.equippedOutfit === 'grey_hoodie' || curr.ownedOutfits.includes('grey_hoodie')) {
-          const nextProg: PlayerProgress = {
-            ...curr,
-            ownedOutfits: curr.ownedOutfits.filter((id) => id !== 'grey_hoodie'),
-            equippedOutfit: curr.equippedOutfit === 'grey_hoodie' ? 'default' : curr.equippedOutfit,
-          };
-          progressRef.current = nextProg;
-          setProgress(nextProg);
-          saveProgress(nextProg);
-          engineRef.current?.applyProgress(nextProg);
-        }
+        });
+      } catch {
+        // Keep game playable offline/if Firebase auth is unavailable
       }
-    });
+    }, 50);
     return () => {
+      window.clearTimeout(authTimer);
       window.removeEventListener('resize', checkTouch);
-      unsubAuth();
+      unsubAuth?.();
     };
   }, []);
 
-  // Load today's daily poll votes once (and whenever dateKey rolls over)
+  // Load today's daily poll votes in the background after initial render
   useEffect(() => {
     let active = true;
-    setDailyPollLoading(true);
-    void fetchDailyPollVotes(todayPoll.dateKey)
-      .then((votes) => {
-        if (!active) return;
-        setDailyPollVotes(votes);
-        if (auth.currentUser && votes.some((v) => v.uid === auth.currentUser?.uid)) {
-          setVotedPollDateKey(todayPoll.dateKey);
-          try {
-            localStorage.setItem('dierenwacht_voted_poll_date', todayPoll.dateKey);
-          } catch {
-            // ignore
+    const pollTimer = window.setTimeout(() => {
+      if (!active) return;
+      setDailyPollLoading(true);
+      void fetchDailyPollVotes(todayPoll.dateKey)
+        .then((votes) => {
+          if (!active) return;
+          setDailyPollVotes(votes);
+          if (auth.currentUser && votes.some((v) => v.uid === auth.currentUser?.uid)) {
+            setVotedPollDateKey(todayPoll.dateKey);
+            try {
+              localStorage.setItem('dierenwacht_voted_poll_date', todayPoll.dateKey);
+            } catch {
+              // ignore
+            }
           }
-        }
-      })
-      .catch(() => {
-        // Keep previous state cleanly if offline
-      })
-      .finally(() => {
-        if (active) setDailyPollLoading(false);
-      });
+        })
+        .catch(() => {
+          // Keep previous state cleanly if offline
+        })
+        .finally(() => {
+          if (active) setDailyPollLoading(false);
+        });
+    }, 150);
     return () => {
       active = false;
+      window.clearTimeout(pollTimer);
     };
   }, [todayPoll.dateKey]);
 
