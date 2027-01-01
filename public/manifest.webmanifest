@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Dierenwacht — Stokstaart & Vrienden",
-  "short_name": "Dierenwacht",
-  "description": "Red dieren over 13 gebieden, speel Showdown 1v1 met vrienden en bekijk het 3D stokstaartje in grijze hoodie!",
-  "start_url": "./",
+  "name": "Superbanaan — Game & Dierenweetjes",
+  "short_name": "Superbanaan",
+  "description": "Speel Superbanaan en ontdek echte dierenweetjes op superbanaan.nl.",
+  "start_url": "./?game=1#game",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#3A2314",
-  "background_color": "#23140A",
+  "theme_color": "#0a0b0e",
+  "background_color": "#0a0b0e",
   "lang": "nl",
   "icons": [
     {

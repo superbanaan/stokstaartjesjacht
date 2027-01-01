@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
+import { Check, Copy, Download, Maximize2, Minimize2, Play } from 'lucide-react';
+import heroBannerImg from './assets/images/superbanaan_game_art_1798835937726.jpg';
+import { AnimalInfoSection } from './components/AnimalInfoSection';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { ClubsModal } from './components/ClubsModal';
 import { DailyPollModal } from './components/DailyPollModal';
@@ -358,6 +361,10 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MeerkatEngine | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
+  const gameSectionRef = useRef<HTMLElement | null>(null);
+  const [gameExpanded, setGameExpanded] = useState<boolean>(false);
+  const [linkCopied, setLinkCopied] = useState<boolean>(false);
+  const [activeSiteSection, setActiveSiteSection] = useState<'home' | 'game' | 'weetjes' | 'dieren'>('home');
 
   const [progress, setProgress] = useState<PlayerProgress>(() => readInitialProgress());
   const progressRef = useRef<PlayerProgress>(progress);
@@ -1682,7 +1689,7 @@ export default function App() {
 
   const handleInstallApp = useCallback(async () => {
     if (isAppInstalled) {
-      setInstallTip('Dierenwacht staat al op je apparaat!');
+      setInstallTip('Superbanaan staat al op je apparaat!');
       return;
     }
     const promptEvt = deferredInstallPromptRef.current;
@@ -1694,7 +1701,7 @@ export default function App() {
           deferredInstallPromptRef.current = null;
           setCanInstallApp(false);
           setIsAppInstalled(true);
-          setInstallTip('Gelukt! Dierenwacht wordt geïnstalleerd.');
+          setInstallTip('Gelukt! Superbanaan wordt geïnstalleerd.');
         }
       } catch {
         setInstallTip('Installeren geannuleerd.');
@@ -1708,6 +1715,81 @@ export default function App() {
       setInstallTip('Open het browsermenu (⋮) en kies "App installeren" of "Toevoegen aan startscherm".');
     }
   }, [isAppInstalled]);
+
+  // Track which site section is currently visible so its top nav link turns orange
+  useEffect(() => {
+    const sectionIds: Array<'home' | 'game' | 'weetjes' | 'dieren'> = [
+      'home',
+      'game',
+      'weetjes',
+      'dieren',
+    ];
+    const updateActive = () => {
+      if (gameExpanded) {
+        setActiveSiteSection('game');
+        return;
+      }
+      const scrollY = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight;
+      const winHeight = window.innerHeight;
+      if (scrollY + winHeight >= docHeight - 60) {
+        setActiveSiteSection('dieren');
+        return;
+      }
+      const marker = scrollY + Math.min(220, winHeight * 0.3);
+      let current: 'home' | 'game' | 'weetjes' | 'dieren' = 'home';
+      for (const id of sectionIds) {
+        const el = document.getElementById(id);
+        if (el && el.offsetTop <= marker) {
+          current = id;
+        }
+      }
+      setActiveSiteSection(current);
+    };
+    updateActive();
+    window.addEventListener('scroll', updateActive, { passive: true });
+    window.addEventListener('resize', updateActive, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateActive);
+      window.removeEventListener('resize', updateActive);
+    };
+  }, [gameExpanded]);
+
+  // Open straight on Game when launched from the installed app or direct game link (?game=1 / #game)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const wantsDownload = params.has('download') || window.location.hash === '#home';
+    const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
+    const wantsGame = params.has('game') || window.location.hash === '#game' || isStandalone;
+    if (wantsDownload) {
+      setActiveSiteSection('home');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+    if (wantsGame) {
+      setActiveSiteSection('game');
+      if (isStandalone) {
+        setGameExpanded(true);
+      } else {
+        window.setTimeout(() => {
+          gameSectionRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }, 60);
+      }
+    }
+  }, []);
+
+  const handleCopyGameLink = useCallback(async () => {
+    const url = `${window.location.origin}${window.location.pathname}?game=1#game`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+    } catch {
+      setInstallTip(`Speellink: ${url}`);
+      setLinkCopied(true);
+    }
+    window.setTimeout(() => setLinkCopied(false), 2400);
+  }, []);
 
   const handleSignIn = useCallback(async () => {
     await signInForLeaderboard();
@@ -1794,9 +1876,12 @@ export default function App() {
         else if (friendsOpen) setFriendsOpen(false);
         else if (leaderboardOpen) setLeaderboardOpen(false);
         else if (audioOpen) setAudioOpen(false);
+        else if (dailyPollOpen) setDailyPollOpen(false);
+        else if (lobbyOpen) setLobbyOpen(false);
         else if (shopOpen) handleCloseShop();
         else if (gameState === 'PLAYING') handlePause();
         else if (gameState === 'PAUSED') handleResume();
+        else if (gameExpanded && e.code === 'Escape') setGameExpanded(false);
         return;
       }
       if (e.code === 'Enter' && !anyModalOpen) {
@@ -1824,7 +1909,10 @@ export default function App() {
     newsOpen,
     clubsOpen,
     friendsOpen,
+    dailyPollOpen,
+    lobbyOpen,
     reviewOpen,
+    gameExpanded,
     handleCloseShop,
     handleCycleHero,
     handleNextLevel,
@@ -1836,6 +1924,27 @@ export default function App() {
     handleSwitchHero,
     handleToggleMute,
   ]);
+
+  // Lock page scrolling while game is expanded and resize canvas immediately on toggle
+  useEffect(() => {
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    if (gameExpanded) {
+      htmlEl.classList.add('game-expanded-lock');
+      bodyEl.classList.add('game-expanded-lock');
+    } else {
+      htmlEl.classList.remove('game-expanded-lock');
+      bodyEl.classList.remove('game-expanded-lock');
+    }
+    const raf = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    const t = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 90);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+      htmlEl.classList.remove('game-expanded-lock');
+      bodyEl.classList.remove('game-expanded-lock');
+    };
+  }, [gameExpanded]);
 
   const syncTouchInput = useCallback((active: boolean) => {
     engineRef.current?.setTouchInput({
@@ -1895,14 +2004,226 @@ export default function App() {
     syncTouchInput(stickOriginRef.current !== null);
   };
 
+  const scrollToGame = () => {
+    gameSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const activeMap = getMapById(hud.mapId);
   const unlockedHeroes = getUnlockedHeroes(progress.highestLevel, progress.ownedSpecialHeroes);
 
   return (
-    <main
-      className="relative w-full h-full overflow-hidden transition-colors duration-500"
-      style={{ backgroundColor: activeMap.bgOuter }}
-    >
+    <div className="min-h-screen bg-[#0a0b0e] text-[#f4f4f5] selection:bg-[#f97316] selection:text-[#0a0b0e]">
+      {/* Sticky Top Header */}
+      <header className="sticky top-0 z-40 h-16 border-b border-[#272b36] bg-[#0a0b0e]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4 sm:px-6">
+          <a href="#home" className="flex items-center gap-3 group">
+            <img
+              src="./app-icon.jpg?v=3"
+              alt="Superbanaan"
+              className="h-9 w-9 rounded-lg border border-[#2a2f3c] object-cover transition-transform duration-200 group-hover:scale-105"
+            />
+            <div className="flex flex-col leading-none">
+              <span className="font-display text-lg font-bold tracking-tight text-[#f4f4f5]">
+                Superbanaan
+              </span>
+              <span className="hidden sm:block text-[10px] font-mono-num text-[#71717a] mt-0.5">
+                superbanaan.nl
+              </span>
+            </div>
+          </a>
+
+          <nav className="flex items-center gap-4 sm:gap-7 text-sm font-medium">
+            {([
+              { id: 'home', label: 'Home' },
+              { id: 'game', label: 'Game' },
+              { id: 'weetjes', label: 'Weetjes' },
+              { id: 'dieren', label: 'Dieren' },
+            ] as const).map((item) => {
+              const isActive = activeSiteSection === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  aria-current={isActive ? 'location' : undefined}
+                  onClick={() => setActiveSiteSection(item.id)}
+                  className={
+                    isActive
+                      ? 'py-1 border-b-2 border-[#f97316] font-semibold text-[#f97316] transition-colors hover:text-[#fb923c]'
+                      : `${item.id === 'game' ? '' : 'hidden sm:inline '}py-1 border-b-2 border-transparent text-[#a1a1aa] transition-colors hover:text-[#f4f4f5]`
+                  }
+                >
+                  {item.label}
+                </a>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setGameExpanded(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#f97316] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0a0b0e] transition-colors hover:bg-[#fb923c] active:bg-[#ea580c] cursor-pointer"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span>Vergroot game</span>
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      {/* Home / Hero Section — Exact 50/50 Split */}
+      <section
+        id="home"
+        className="scroll-mt-16 border-b border-[#272b36] bg-[#0a0b0e]"
+      >
+        <div className="grid w-full grid-cols-1 md:grid-cols-2 md:min-h-[calc(100dvh-4rem)] md:max-h-[820px]">
+          {/* Linker helft: foto vult precies de helft van de bladzijde */}
+          <div className="relative w-full h-[42vh] min-h-[260px] md:h-full overflow-hidden border-b md:border-b-0 md:border-r border-[#272b36] bg-[#12141a]">
+            <img
+              src={heroBannerImg}
+              alt="Superbanaan game helden — stokstaartje, jaguar en Roedolf"
+              className="h-full w-full object-cover object-center"
+            />
+          </div>
+
+          {/* Rechter helft: naam Superbanaan, intro en knoppen */}
+          <div className="flex flex-col items-start justify-center bg-[radial-gradient(ellipse_at_top_right,rgba(249,115,22,0.14),transparent_62%)] px-6 py-12 sm:px-10 md:px-12 lg:px-16 xl:px-20">
+            <div className="max-w-lg w-full">
+              <div className="font-mono-num text-xs font-semibold tracking-[0.16em] text-[#f97316]">
+                superbanaan.nl
+              </div>
+              <h1 className="mt-3 font-display text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.02] tracking-tight text-[#f4f4f5]">
+                SUPER<span className="text-[#f97316]">BANAAN</span>
+              </h1>
+
+              <p className="mt-5 text-base lg:text-lg leading-relaxed text-[#a1a1aa]">
+                Speel direct via de gamelink of download Superbanaan als app. Ontdek daarnaast echte dierenweetjes met foto’s en handige diereninfo.
+              </p>
+
+              <p className="mt-5 text-xs sm:text-sm font-mono-num tracking-wide text-[#a1a1aa]">
+                14 helden · 130 levels · echte dierenweetjes
+              </p>
+
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={scrollToGame}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#f97316] px-5 py-3 text-sm font-semibold text-[#0a0b0e] transition-colors hover:bg-[#fb923c] active:bg-[#ea580c] cursor-pointer"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>Speel via link</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleInstallApp()}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#2a2f3c] bg-[#181b22] px-5 py-3 text-sm font-semibold text-[#f4f4f5] transition-colors hover:border-[#f97316]/70 hover:bg-[#1f242e] cursor-pointer"
+                >
+                  <Download className="h-4 w-4 text-[#f97316]" />
+                  <span>Download app</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyGameLink()}
+                  className="inline-flex items-center gap-1.5 px-2 py-2 text-xs font-semibold text-[#a1a1aa] transition-colors hover:text-[#f97316] cursor-pointer"
+                >
+                  {linkCopied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#f97316]" />
+                      <span className="text-[#f97316]">Gamelink gekopieerd</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Kopieer gamelink</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {installTip && (
+                <p className="mt-3 text-xs leading-relaxed text-[#fb923c]">
+                  {installTip}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Game Section */}
+      <section
+        id="game"
+        ref={gameSectionRef}
+        className="mx-auto max-w-6xl scroll-mt-20 px-4 py-12 sm:px-6 sm:py-16"
+      >
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#f4f4f5]">
+              Game
+            </h2>
+            <p className="mt-1 text-sm text-[#a1a1aa]">
+              Speel Superbanaan direct hieronder of vergroot het scherm voor het hele uitzicht.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setGameExpanded((v) => !v)}
+            className="self-start sm:self-auto inline-flex items-center gap-2 text-sm font-semibold text-[#f97316] transition-colors hover:text-[#fb923c] cursor-pointer"
+          >
+            <Maximize2 className="h-4 w-4" />
+            <span>Open op volledig scherm</span>
+          </button>
+        </div>
+
+        {/* Game Window (expands seamlessly without unmounting canvas) */}
+        <div
+          className={
+            gameExpanded
+              ? 'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col bg-[#0a0b0e]'
+              : 'overflow-hidden rounded-2xl border-2 border-[#2a2f3c] bg-[#12141a] shadow-[0_28px_70px_-24px_rgba(0,0,0,0.9)]'
+          }
+        >
+          {/* Window Top Bar */}
+          <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#272b36] bg-[#12141a] px-4">
+            <div className="flex items-center gap-2.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#f97316]" aria-hidden="true" />
+              <span className="text-sm font-semibold tracking-wide text-[#f4f4f5]">
+                Game
+              </span>
+              <span className="text-xs text-[#71717a] hidden sm:inline">
+                Superbanaan
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setGameExpanded((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#f97316]/50 bg-[#181b22] px-3 py-1.5 text-xs font-semibold text-[#f4f4f5] transition-colors hover:border-[#f97316] hover:bg-[#f97316] hover:text-[#0a0b0e] cursor-pointer"
+              aria-label={gameExpanded ? 'Verklein game' : 'Vergroot game'}
+            >
+              {gameExpanded ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>Verkleinen</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Vergroten</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Contained Game Viewport */}
+          <div
+            className={
+              gameExpanded
+                ? 'relative flex-1 min-h-0 w-full overflow-hidden transform-gpu'
+                : 'relative h-[560px] sm:h-[640px] lg:h-[700px] w-full overflow-hidden transform-gpu'
+            }
+          >
+            <main
+              className="relative w-full h-full overflow-hidden select-none touch-none transition-colors duration-500"
+              style={{ backgroundColor: activeMap.bgOuter }}
+            >
       <canvas
         ref={canvasRef}
         className={`block w-full h-full touch-none select-none ${gameState === 'PLAYING' && !shopOpen && !leaderboardOpen ? 'cursor-crosshair' : 'cursor-default'}`}
@@ -2311,5 +2632,41 @@ export default function App() {
         </div>
       )}
     </main>
+          </div>
+        </div>
+      </section>
+
+      {/* Dierenweetjes & Dierenencyclopedie */}
+      <AnimalInfoSection />
+
+      {/* Footer */}
+      <footer className="border-t border-[#1f232c] bg-[#0a0b0e]">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 sm:flex-row sm:px-6">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[#f4f4f5]">
+            <img
+              src="./app-icon.jpg?v=3"
+              alt="Superbanaan"
+              className="h-6 w-6 rounded-md border border-[#2a2f3c] object-cover"
+            />
+            <span>Superbanaan</span>
+            <span className="font-mono-num text-xs font-normal text-[#71717a]">superbanaan.nl</span>
+          </div>
+          <div className="flex items-center gap-6 text-xs font-medium text-[#a1a1aa]">
+            <a href="#home" className="transition-colors hover:text-[#f4f4f5]">
+              Home
+            </a>
+            <a href="#game" className="transition-colors hover:text-[#f97316]">
+              Game
+            </a>
+            <a href="#weetjes" className="transition-colors hover:text-[#f4f4f5]">
+              Weetjes
+            </a>
+            <a href="#dieren" className="transition-colors hover:text-[#f4f4f5]">
+              Dieren
+            </a>
+          </div>
+        </div>
+      </footer>
+    </div>
   );
 }
