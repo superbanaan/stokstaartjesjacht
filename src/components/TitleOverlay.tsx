@@ -18,7 +18,6 @@ import {
   Shirt,
   ShoppingBag,
   Sparkles,
-  Star,
   Sword,
   Swords,
   Trophy,
@@ -98,7 +97,6 @@ interface TitleOverlayProps {
   dailyPollVoteCount?: number;
   hasDailyPollNotification?: boolean;
   onOpenLeaderboard: () => void;
-  onOpenReview: () => void;
   onInstallApp: () => void;
   onOpenAudio: () => void;
   onToggleMute: () => void;
@@ -199,7 +197,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   dailyPollVoteCount = 0,
   hasDailyPollNotification = false,
   onOpenLeaderboard,
-  onOpenReview,
   onInstallApp,
   onOpenAudio,
   onToggleMute,
@@ -347,14 +344,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       borderBottom: 'border-b-[#7d0e28]',
       iconWrap: 'bg-[#660b21] text-[#ffe4e6]',
       showDot: hasNewsNotification,
-    },
-    {
-      label: 'Beoordelen',
-      icon: <Star size={18} strokeWidth={2.5} className="fill-current" />,
-      onClick: onOpenReview,
-      tileBg: 'bg-gradient-to-b from-[#c084fc] to-[#7c3aed]',
-      borderBottom: 'border-b-[#471c94]',
-      iconWrap: 'bg-[#38137a] text-[#f3e8ff]',
     },
   ];
 

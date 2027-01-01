@@ -1208,5 +1208,45 @@ service cloud.firestore {
         && isValidId(uid)
         && uid == request.auth.uid;
     }
+
+    // ==================== SITE VISIT & DOWNLOAD STATS (ZERO PII) ====================
+    function isValidSiteStats(data) {
+      return data.keys().hasAll(['visits', 'downloads', 'updatedAt'])
+        && data.keys().hasOnly(['visits', 'downloads', 'updatedAt'])
+        && data.visits is int
+        && data.visits >= 0
+        && data.visits <= 100000000
+        && data.downloads is int
+        && data.downloads >= 0
+        && data.downloads <= 100000000
+        && data.updatedAt is timestamp;
+    }
+
+    match /siteStats/{statId} {
+      allow get: if statId == 'global';
+      allow list: if false;
+
+      allow create: if statId == 'global'
+        && isValidSiteStats(incoming())
+        && incoming().visits <= 1
+        && incoming().downloads <= 1
+        && incoming().updatedAt == request.time;
+
+      allow update: if statId == 'global'
+        && isValidSiteStats(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['visits', 'updatedAt'])
+            && incoming().visits == existing().visits + 1
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['downloads', 'updatedAt'])
+            && incoming().downloads == existing().downloads + 1
+          )
+        );
+
+      allow delete: if false;
+    }
   }
 }

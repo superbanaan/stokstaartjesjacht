@@ -9,6 +9,7 @@ import { DailyPollModal } from './components/DailyPollModal';
 import { FriendsModal } from './components/FriendsModal';
 import { GameHud } from './components/GameHud';
 import { GameOverOverlay } from './components/GameOverOverlay';
+import { GameReviewsSection } from './components/GameReviewsSection';
 import { HeroUpgradesPanel } from './components/HeroUpgradesPanel';
 import { LeaderboardModal, LeaderboardTab } from './components/LeaderboardModal';
 import { LevelClearOverlay } from './components/LevelClearOverlay';
@@ -16,7 +17,6 @@ import { LobbyModal } from './components/LobbyModal';
 import { NewsModal } from './components/NewsModal';
 import { PauseOverlay } from './components/PauseOverlay';
 import { ProfileModal } from './components/ProfileModal';
-import { ReviewModal } from './components/ReviewModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { WelcomeNameModal } from './components/WelcomeNameModal';
@@ -32,6 +32,11 @@ import {
   fetchDailyPollVotes,
   submitDailyPollVote,
 } from './firebase/dailyPoll';
+import {
+  recordAppDownloadOnce,
+  recordSiteVisitOnce,
+  SiteStatsDoc,
+} from './firebase/siteStats';
 import {
   finishGameLobby,
   GameLobbyDoc,
@@ -364,7 +369,9 @@ export default function App() {
   const gameSectionRef = useRef<HTMLElement | null>(null);
   const [gameExpanded, setGameExpanded] = useState<boolean>(false);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
-  const [activeSiteSection, setActiveSiteSection] = useState<'home' | 'game' | 'weetjes' | 'dieren'>('home');
+  const [activeSiteSection, setActiveSiteSection] = useState<'home' | 'reviews' | 'game' | 'weetjes' | 'dieren'>('home');
+  const [siteStats, setSiteStats] = useState<SiteStatsDoc>({ visits: 0, downloads: 0 });
+  const [siteStatsLoaded, setSiteStatsLoaded] = useState<boolean>(false);
 
   const [progress, setProgress] = useState<PlayerProgress>(() => readInitialProgress());
   const progressRef = useRef<PlayerProgress>(progress);
@@ -387,7 +394,6 @@ export default function App() {
   const [newsOpen, setNewsOpen] = useState<boolean>(false);
   const [clubsOpen, setClubsOpen] = useState<boolean>(false);
   const [friendsOpen, setFriendsOpen] = useState<boolean>(false);
-  const [reviewOpen, setReviewOpen] = useState<boolean>(false);
   const [heroPanelSelected, setHeroPanelSelected] = useState<HeroId>(() => readInitialProgress().equippedHero);
   const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
   const authUserRef = useRef<User | null>(auth.currentUser);
@@ -1369,7 +1375,6 @@ export default function App() {
     setClubsOpen(false);
     setDailyPollOpen(false);
     setFriendsOpen(false);
-    setReviewOpen(false);
     setLobbyOpen(false);
     setResumeAfterShop(false);
     setActiveShowdownRoomId(null);
@@ -1688,6 +1693,13 @@ export default function App() {
   );
 
   const handleInstallApp = useCallback(async () => {
+    void recordAppDownloadOnce()
+      .then((next) => {
+        setSiteStats(next);
+        setSiteStatsLoaded(true);
+      })
+      .catch(() => {});
+
     if (isAppInstalled) {
       setInstallTip('Superbanaan staat al op je apparaat!');
       return;
@@ -1716,10 +1728,24 @@ export default function App() {
     }
   }, [isAppInstalled]);
 
+  // Count real site visit once per session (deferred so first frame paints instantly)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      recordSiteVisitOnce()
+        .then((stats) => {
+          setSiteStats(stats);
+          setSiteStatsLoaded(true);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Track which site section is currently visible so its top nav link turns orange
   useEffect(() => {
-    const sectionIds: Array<'home' | 'game' | 'weetjes' | 'dieren'> = [
+    const sectionIds: Array<'home' | 'reviews' | 'game' | 'weetjes' | 'dieren'> = [
       'home',
+      'reviews',
       'game',
       'weetjes',
       'dieren',
@@ -1737,7 +1763,7 @@ export default function App() {
         return;
       }
       const marker = scrollY + Math.min(220, winHeight * 0.3);
-      let current: 'home' | 'game' | 'weetjes' | 'dieren' = 'home';
+      let current: 'home' | 'reviews' | 'game' | 'weetjes' | 'dieren' = 'home';
       for (const id of sectionIds) {
         const el = document.getElementById(id);
         if (el && el.offsetTop <= marker) {
@@ -1836,8 +1862,7 @@ export default function App() {
         heroesOpen ||
         newsOpen ||
         clubsOpen ||
-        friendsOpen ||
-        reviewOpen;
+        friendsOpen;
       if (e.code === 'KeyQ' && (gameState === 'PLAYING' || gameState === 'PAUSED') && !anyModalOpen) {
         handleCycleHero();
         return;
@@ -1859,7 +1884,6 @@ export default function App() {
         !newsOpen &&
         !clubsOpen &&
         !friendsOpen &&
-        !reviewOpen &&
         gameState !== 'INTRO_CAPTURE' &&
         gameState !== 'RESCUE_ANIM'
       ) {
@@ -1868,8 +1892,7 @@ export default function App() {
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (reviewOpen) setReviewOpen(false);
-        else if (profileOpen) setProfileOpen(false);
+        if (profileOpen) setProfileOpen(false);
         else if (heroesOpen) setHeroesOpen(false);
         else if (newsOpen) setNewsOpen(false);
         else if (clubsOpen) setClubsOpen(false);
@@ -1911,7 +1934,6 @@ export default function App() {
     friendsOpen,
     dailyPollOpen,
     lobbyOpen,
-    reviewOpen,
     gameExpanded,
     handleCloseShop,
     handleCycleHero,
@@ -2035,6 +2057,7 @@ export default function App() {
           <nav className="flex items-center gap-4 sm:gap-7 text-sm font-medium">
             {([
               { id: 'home', label: 'Home' },
+              { id: 'reviews', label: 'Reviews' },
               { id: 'game', label: 'Game' },
               { id: 'weetjes', label: 'Weetjes' },
               { id: 'dieren', label: 'Dieren' },
@@ -2101,7 +2124,7 @@ export default function App() {
                 14 helden · 130 levels · echte dierenweetjes
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center gap-3">
+              <div className="mt-8 flex flex-wrap items-start gap-3">
                 <button
                   type="button"
                   onClick={scrollToGame}
@@ -2110,18 +2133,38 @@ export default function App() {
                   <Play className="h-4 w-4 fill-current" />
                   <span>Speel via link</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleInstallApp()}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[#2a2f3c] bg-[#181b22] px-5 py-3 text-sm font-semibold text-[#f4f4f5] transition-colors hover:border-[#f97316]/70 hover:bg-[#1f242e] cursor-pointer"
-                >
-                  <Download className="h-4 w-4 text-[#f97316]" />
-                  <span>Download app</span>
-                </button>
+
+                <div className="flex flex-col items-start">
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallApp()}
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#2a2f3c] bg-[#181b22] px-5 py-3 text-sm font-semibold text-[#f4f4f5] transition-colors hover:border-[#f97316]/70 hover:bg-[#1f242e] cursor-pointer"
+                  >
+                    <Download className="h-4 w-4 text-[#f97316]" />
+                    <span>Download app</span>
+                  </button>
+
+                  {/* Echte tellers direct onder de downloadknop */}
+                  <div className="mt-2.5 pl-0.5 space-y-1 text-xs font-mono-num text-[#a1a1aa]">
+                    <div>
+                      Downloads:{' '}
+                      <span className="font-semibold text-[#f4f4f5]">
+                        {siteStatsLoaded ? siteStats.downloads.toLocaleString('nl-NL') : '…'}
+                      </span>
+                    </div>
+                    <div>
+                      Bezoekers:{' '}
+                      <span className="font-semibold text-[#f97316]">
+                        {siteStatsLoaded ? siteStats.visits.toLocaleString('nl-NL') : '…'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => void handleCopyGameLink()}
-                  className="inline-flex items-center gap-1.5 px-2 py-2 text-xs font-semibold text-[#a1a1aa] transition-colors hover:text-[#f97316] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2 py-3 text-xs font-semibold text-[#a1a1aa] transition-colors hover:text-[#f97316] cursor-pointer"
                 >
                   {linkCopied ? (
                     <>
@@ -2146,6 +2189,13 @@ export default function App() {
           </div>
         </div>
       </section>
+
+      {/* Reviews rechtstreeks op de site — tussen Home en Game */}
+      <GameReviewsSection
+        user={authUser}
+        progress={progress}
+        onSignIn={handleSignIn}
+      />
 
       {/* Game Section */}
       <section
@@ -2274,8 +2324,7 @@ export default function App() {
         !clubsOpen &&
         !dailyPollOpen &&
         !friendsOpen &&
-        !lobbyOpen &&
-        !reviewOpen && (() => {
+        !lobbyOpen && (() => {
           const pendingShowdownCount = showdownRooms.filter(
             (r) => r.status === 'invited' && authUser && r.guestUid === authUser.uid
           ).length;
@@ -2336,7 +2385,6 @@ export default function App() {
                 setLeaderboardTab('score');
                 setLeaderboardOpen(true);
               }}
-              onOpenReview={() => setReviewOpen(true)}
               onInstallApp={() => {
                 void handleInstallApp();
               }}
@@ -2505,15 +2553,6 @@ export default function App() {
         onGoLobby={handleReturnTitle}
       />
 
-      <ReviewModal
-        open={reviewOpen}
-        user={authUser}
-        progress={progress}
-        onSignIn={handleSignIn}
-        onClose={() => setReviewOpen(false)}
-        onGoLobby={handleReturnTitle}
-      />
-
       <LobbyModal
         open={lobbyOpen}
         user={authUser}
@@ -2637,7 +2676,10 @@ export default function App() {
       </section>
 
       {/* Dierenweetjes & Dierenencyclopedie */}
-      <AnimalInfoSection />
+      <AnimalInfoSection
+        isLoggedIn={Boolean(authUser)}
+        onSignIn={() => void handleSignIn()}
+      />
 
       {/* Footer */}
       <footer className="border-t border-[#1f232c] bg-[#0a0b0e]">
@@ -2654,6 +2696,9 @@ export default function App() {
           <div className="flex items-center gap-6 text-xs font-medium text-[#a1a1aa]">
             <a href="#home" className="transition-colors hover:text-[#f4f4f5]">
               Home
+            </a>
+            <a href="#reviews" className="transition-colors hover:text-[#f4f4f5]">
+              Reviews
             </a>
             <a href="#game" className="transition-colors hover:text-[#f97316]">
               Game

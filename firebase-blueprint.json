@@ -225,6 +225,17 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "dateKey", "pollId", "displayName", "iconId", "choiceIndex", "reaction", "createdAt", "updatedAt"]
+    },
+    "SiteStats": {
+      "title": "SiteStats",
+      "description": "Public aggregate counters for total site visits and app downloads. Zero PII.",
+      "type": "object",
+      "properties": {
+        "visits": { "type": "integer", "minimum": 0, "maximum": 100000000 },
+        "downloads": { "type": "integer", "minimum": 0, "maximum": 100000000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visits", "downloads", "updatedAt"]
     }
   },
   "firestore": {
@@ -240,6 +251,7 @@
     "/clubs/{clubId}/messages/{msgId}": { "schema": { "$ref": "#/entities/ClubMessage" }, "description": "Club chat messages." },
     "/clubs/{clubId}/presence/{uid}": { "schema": { "$ref": "#/entities/ClubPresence" }, "description": "Live co-op coordinates in club arenas." },
     "/friendRequests/{reqId}": { "schema": { "$ref": "#/entities/FriendRequest" }, "description": "Friend requests and accepted friendships." },
-    "/dailyPolls/{dateKey}/votes/{uid}": { "schema": { "$ref": "#/entities/DailyPollVote" }, "description": "Daily poll votes and short reactions keyed by player UID." }
+    "/dailyPolls/{dateKey}/votes/{uid}": { "schema": { "$ref": "#/entities/DailyPollVote" }, "description": "Daily poll votes and short reactions keyed by player UID." },
+    "/siteStats/{statId}": { "schema": { "$ref": "#/entities/SiteStats" }, "description": "Public aggregate site visit and download counters (global doc only)." }
   }
 }

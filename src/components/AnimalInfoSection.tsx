@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, LogIn, Search, X } from 'lucide-react';
 import poolRendierImg from '../assets/images/dieren_pool_rendier_1798835351399.jpg';
 import savanneStokstaartImg from '../assets/images/dieren_savanne_stokstaart_1798835353222.jpg';
 import jaguarFotoImg from '../assets/images/weetje_jaguar_foto_1798835939492.jpg';
@@ -11,7 +11,15 @@ import {
   AnimalHabitat,
   AnimalProfile,
   HABITAT_CATEGORIES,
+  LAND_AIR_CATEGORIES,
+  MEMBER_BONUS_FACTS,
+  WATER_COLD_CATEGORIES,
 } from '../data/animalFacts';
+
+interface AnimalInfoSectionProps {
+  isLoggedIn: boolean;
+  onSignIn: () => void;
+}
 
 interface IllustratedFactCard {
   id: string;
@@ -50,7 +58,7 @@ const ILLUSTRATED_FACTS: IllustratedFactCard[] = [
     animal: 'Rendier',
     category: 'Sneeuw & Pool',
     title: 'Beide krijgen een gewei',
-    fact: 'Rendieren zijn de enige hertachtigen ter wereld waarbij zowel mannetjes als vrouwtjes een gewei dragen. In de winter kleuren hun ogen zelfs blauwer om in het donker te zien.',
+    fact: 'Rendieren zijn de enige hertachtigen ter wereld waarbij zowel mannetjes als de meeste vrouwtjes een gewei dragen. In de winter kleurt de reflecterende laag in hun ogen diepblauw om in het donker te zien.',
     image: poolRendierImg,
     alt: 'Rendier met gewei in vallende sneeuw',
   },
@@ -60,7 +68,7 @@ const ILLUSTRATED_FACTS: IllustratedFactCard[] = [
     animal: 'Jaguar',
     category: 'Bos & Berg',
     title: 'De sterkste beet',
-    fact: 'In verhouding tot zijn lichaamsgrootte heeft de jaguar de sterkste beet van alle grote katachtigen. Hij zwemt ook graag en jaagt zelfs op kaaimannen.',
+    fact: 'In verhouding tot zijn lichaamsgrootte heeft de jaguar de sterkste beet van alle grote katachtigen. Hij zwemt ook graag en jaagt zelfs op kaaimannen en schildpadden.',
     image: jaguarFotoImg,
     alt: 'Jaguar rustend op een tak in het regenwoud',
   },
@@ -70,7 +78,7 @@ const ILLUSTRATED_FACTS: IllustratedFactCard[] = [
     animal: 'Zeeotter',
     category: 'Water & Kust',
     title: 'Handen vasthouden in bed',
-    fact: 'Slapende zeeotters houden elkaars pootjes vast zodat ze ’s nachts niet wegdrijven. Ze bewaren ook een favoriete steen in een huidzakje onder hun voorpoot om schelpen open te tikken.',
+    fact: 'Slapende zeeotters houden elkaars pootjes vast zodat ze ’s nachts niet wegdrijven. Ze bewaren ook een favoriete steen in een los huidzakje onder hun voorpoot om schelpen open te tikken.',
     image: zeeotterFotoImg,
     alt: 'Zeeotter drijvend op zijn rug bij zonsondergang',
   },
@@ -80,7 +88,7 @@ const ILLUSTRATED_FACTS: IllustratedFactCard[] = [
     animal: 'Woestijnvos (Fennek)',
     category: 'Woestijn',
     title: 'Oren die koelen en luisteren',
-    fact: 'De oren van een fennek kunnen 15 cm lang worden. Ze geven lichaamswarmte af in de woestijn en horen zelfs insecten die diep onder het zand bewegen.',
+    fact: 'De oren van een fennek kunnen 15 cm lang worden. Ze geven lichaamswarmte af in de woestijn en horen zelfs insecten die onder het zand bewegen.',
     image: woestijnvosFotoImg,
     alt: 'Woestijnvos met grote oren op een zandduin',
   },
@@ -89,15 +97,17 @@ const ILLUSTRATED_FACTS: IllustratedFactCard[] = [
     animalId: 'pinguin',
     animal: 'Keizerspinguïn',
     category: 'Sneeuw & Pool',
-    title: 'Duiken naar 500 meter',
-    fact: 'De keizerspinguïn is de grootste pinguïn op aarde. Hij kan dieper dan 500 meter duiken en wel 20 minuten zijn adem inhouden op jacht naar vis en inktvis.',
+    title: 'Duiken naar ruim 500 meter',
+    fact: 'De keizerspinguïn is de grootste pinguïn op aarde. Hij kan dieper dan 500 meter duiken (gemeten tot 565 meter) en ruim 20 minuten zijn adem inhouden op jacht naar vis en inktvis.',
     image: pinguinFotoImg,
     alt: 'Keizerspinguïn op het zee-ijs van Antarctica',
   },
 ];
 
-export function AnimalInfoSection() {
+export function AnimalInfoSection({ isLoggedIn, onSignIn }: AnimalInfoSectionProps) {
   const carouselRef = useRef<HTMLDivElement | null>(null);
+  const landListRef = useRef<HTMLDivElement | null>(null);
+  const waterColdListRef = useRef<HTMLDivElement | null>(null);
   const [activeCategory, setActiveCategory] = useState<AnimalHabitat>('Alle');
   const [query, setQuery] = useState<string>('');
   const [selectedAnimal, setSelectedAnimal] = useState<AnimalProfile | null>(null);
@@ -118,6 +128,16 @@ export function AnimalInfoSection() {
     });
   }, [activeCategory, query]);
 
+  const landAnimals = useMemo(
+    () => filteredAnimals.filter((animal) => LAND_AIR_CATEGORIES.includes(animal.category)),
+    [filteredAnimals],
+  );
+
+  const waterColdAnimals = useMemo(
+    () => filteredAnimals.filter((animal) => WATER_COLD_CATEGORIES.includes(animal.category)),
+    [filteredAnimals],
+  );
+
   useEffect(() => {
     if (!selectedAnimal) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -129,14 +149,20 @@ export function AnimalInfoSection() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedAnimal]);
 
-  const scrollCarousel = (direction: 'left' | 'right') => {
-    const el = carouselRef.current;
+  const scrollRow = (
+    el: HTMLDivElement | null,
+    direction: 'left' | 'right',
+  ) => {
     if (!el) return;
     const step = Math.max(300, Math.round(el.clientWidth * 0.72));
     el.scrollBy({
       left: direction === 'right' ? step : -step,
       behavior: 'smooth',
     });
+  };
+
+  const scrollCarousel = (direction: 'left' | 'right') => {
+    scrollRow(carouselRef.current, direction);
   };
 
   const openAnimalById = (animalId: string) => {
@@ -222,6 +248,64 @@ export function AnimalInfoSection() {
               </article>
             ))}
           </div>
+
+          {/* Extra weetjes exclusief voor ingelogde gebruikers */}
+          <div className="mt-10 border-t border-[#1f232c] pt-8">
+            {isLoggedIn ? (
+              <div>
+                <div className="font-mono-num text-xs font-semibold uppercase tracking-[0.14em] text-[#f97316]">
+                  Extra voor ingelogde leden
+                </div>
+                <h3 className="mt-1 font-display text-2xl font-bold text-[#f4f4f5]">
+                  6 extra dierenweetjes
+                </h3>
+                <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {MEMBER_BONUS_FACTS.map((item, idx) => (
+                    <article
+                      key={item.animalId}
+                      onClick={() => openAnimalById(item.animalId)}
+                      className="rounded-2xl border border-[#2a2f3c] bg-[#12141a] p-5 transition-colors hover:border-[#f97316]/70 cursor-pointer flex flex-col"
+                    >
+                      <div className="font-mono-num text-xs font-semibold text-[#f97316]">
+                        {String(idx + 7).padStart(2, '0')} · {item.animal}
+                      </div>
+                      <h4 className="mt-2 font-display text-lg font-bold text-[#f4f4f5]">
+                        {item.title}
+                      </h4>
+                      <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa] flex-1">
+                        {item.fact}
+                      </p>
+                      <div className="mt-4 pt-3 border-t border-[#222630] text-xs font-semibold text-[#f97316]">
+                        Bekijk dierenprofiel →
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-2xl border border-[#2a2f3c] bg-[#12141a] p-6">
+                <div className="flex items-start gap-3.5">
+                  <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#f97316]" />
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-[#f4f4f5]">
+                      Meer weetjes zien?
+                    </h3>
+                    <p className="mt-1 text-sm text-[#a1a1aa]">
+                      Log in met Google en ontgrendel direct 6 extra gecontroleerde dierenweetjes.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="shrink-0 inline-flex items-center justify-center gap-2 rounded-lg bg-[#f97316] px-5 py-2.5 text-sm font-semibold text-[#0a0b0e] transition-colors hover:bg-[#fb923c] active:bg-[#ea580c] cursor-pointer"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>Inloggen</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
@@ -234,13 +318,13 @@ export function AnimalInfoSection() {
           <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
             <div>
               <div className="font-mono-num text-xs font-semibold uppercase tracking-[0.14em] text-[#f97316]">
-                Dierenencyclopedie
+                50 dieren · 2 swipebare lijsten
               </div>
               <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#f4f4f5]">
                 Dieren &amp; Info
               </h2>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#a1a1aa]">
-                Kies een leefgebied of zoek een dier op. Klik op een kaart om alle info, snelheid, voeding en drie echte weetjes te lezen.
+                Swipe of scroll beide lijsten opzij om alle 50 dieren te ontdekken. Filter op leefgebied of zoek een dier op, en klik op een kaart voor alle details en 3 echte weetjes.
               </p>
             </div>
 
@@ -288,7 +372,7 @@ export function AnimalInfoSection() {
             })}
           </div>
 
-          {/* Animal Cards Grid */}
+          {/* 2 horizontaal swipebare dierenlijsten (totaal 50 dieren) */}
           {filteredAnimals.length === 0 ? (
             <div className="mt-10 rounded-2xl border border-[#272b36] bg-[#12141a] p-10 text-center">
               <p className="text-sm text-[#a1a1aa]">
@@ -296,40 +380,156 @@ export function AnimalInfoSection() {
               </p>
             </div>
           ) : (
-            <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredAnimals.map((animal, idx) => (
-                <button
-                  key={animal.id}
-                  type="button"
-                  onClick={() => setSelectedAnimal(animal)}
-                  className="group flex flex-col items-start rounded-2xl border border-[#272b36] bg-[#12141a] p-6 text-left transition-colors hover:border-[#f97316]/70 hover:bg-[#161922] cursor-pointer"
-                >
-                  <div className="flex w-full items-center justify-between gap-2 text-xs font-mono-num">
-                    <span className="text-[#f97316] font-semibold">
-                      {String(idx + 1).padStart(2, '0')} · {animal.category}
-                    </span>
-                    <span className="text-[#71717a]">{animal.speed}</span>
+            <div className="mt-10 space-y-12">
+              {landAnimals.length > 0 && (
+                <div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <div className="font-mono-num text-xs font-semibold uppercase tracking-[0.14em] text-[#f97316]">
+                        Lijst 1 · {landAnimals.length} dieren
+                      </div>
+                      <h3 className="mt-1 font-display text-2xl font-bold text-[#f4f4f5]">
+                        Land &amp; Lucht
+                      </h3>
+                      <p className="mt-1 text-xs text-[#a1a1aa]">
+                        Savanne · Bos &amp; Berg · Woestijn — swipe opzij om alle dieren te bekijken
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => scrollRow(landListRef.current, 'left')}
+                        aria-label="Scroll Land & Lucht naar links"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#2a2f3c] bg-[#181b22] text-[#f4f4f5] transition-colors hover:border-[#f97316] hover:text-[#f97316] cursor-pointer"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollRow(landListRef.current, 'right')}
+                        aria-label="Scroll Land & Lucht naar rechts"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[#f97316] text-[#0a0b0e] transition-colors hover:bg-[#fb923c] active:bg-[#ea580c] cursor-pointer"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+                    </div>
                   </div>
 
-                  <h3 className="mt-3 font-display text-2xl font-bold text-[#f4f4f5] group-hover:text-[#fb923c] transition-colors">
-                    {animal.name}
-                  </h3>
-                  <div className="text-xs italic text-[#71717a]">{animal.latinName}</div>
+                  <div
+                    ref={landListRef}
+                    className="facts-scroll mt-5 flex gap-5 overflow-x-auto pb-5 snap-x snap-mandatory touch-pan-x"
+                  >
+                    {landAnimals.map((animal, idx) => (
+                      <button
+                        key={animal.id}
+                        type="button"
+                        onClick={() => setSelectedAnimal(animal)}
+                        className="group flex w-[80vw] sm:w-[300px] lg:w-[320px] shrink-0 snap-start flex-col items-start rounded-2xl border border-[#272b36] bg-[#12141a] p-6 text-left transition-colors hover:border-[#f97316]/70 hover:bg-[#161922] cursor-pointer"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2 text-xs font-mono-num">
+                          <span className="text-[#f97316] font-semibold">
+                            {String(idx + 1).padStart(2, '0')} · {animal.category}
+                          </span>
+                          <span className="text-[#71717a] truncate">{animal.speed}</span>
+                        </div>
 
-                  <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-[#a1a1aa]">
-                    {animal.summary}
-                  </p>
+                        <h4 className="mt-3 font-display text-xl font-bold text-[#f4f4f5] group-hover:text-[#fb923c] transition-colors">
+                          {animal.name}
+                        </h4>
+                        <div className="text-xs italic text-[#71717a]">{animal.latinName}</div>
 
-                  <div className="mt-5 flex w-full items-center justify-between border-t border-[#222630] pt-4 text-xs">
-                    <span className="text-[#a1a1aa]">
-                      {animal.lifespan} · {animal.status}
-                    </span>
-                    <span className="font-semibold text-[#f97316] group-hover:translate-x-0.5 transition-transform">
-                      Lees meer →
-                    </span>
+                        <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-[#a1a1aa] flex-1">
+                          {animal.summary}
+                        </p>
+
+                        <div className="mt-5 flex w-full items-center justify-between gap-2 border-t border-[#222630] pt-4 text-xs">
+                          <span className="text-[#a1a1aa] truncate">
+                            {animal.lifespan} · {animal.status}
+                          </span>
+                          <span className="shrink-0 font-semibold text-[#f97316] group-hover:translate-x-0.5 transition-transform">
+                            Lees meer →
+                          </span>
+                        </div>
+                      </button>
+                    ))}
                   </div>
-                </button>
-              ))}
+                </div>
+              )}
+
+              {waterColdAnimals.length > 0 && (
+                <div className={landAnimals.length > 0 ? 'border-t border-[#1f232c] pt-10' : ''}>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <div className="font-mono-num text-xs font-semibold uppercase tracking-[0.14em] text-[#f97316]">
+                        Lijst 2 · {waterColdAnimals.length} dieren
+                      </div>
+                      <h3 className="mt-1 font-display text-2xl font-bold text-[#f4f4f5]">
+                        Kou, Water &amp; Kust
+                      </h3>
+                      <p className="mt-1 text-xs text-[#a1a1aa]">
+                        Sneeuw &amp; Pool · Water &amp; Kust — swipe opzij om alle dieren te bekijken
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => scrollRow(waterColdListRef.current, 'left')}
+                        aria-label="Scroll Kou, Water & Kust naar links"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#2a2f3c] bg-[#181b22] text-[#f4f4f5] transition-colors hover:border-[#f97316] hover:text-[#f97316] cursor-pointer"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollRow(waterColdListRef.current, 'right')}
+                        aria-label="Scroll Kou, Water & Kust naar rechts"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-[#f97316] text-[#0a0b0e] transition-colors hover:bg-[#fb923c] active:bg-[#ea580c] cursor-pointer"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    ref={waterColdListRef}
+                    className="facts-scroll mt-5 flex gap-5 overflow-x-auto pb-5 snap-x snap-mandatory touch-pan-x"
+                  >
+                    {waterColdAnimals.map((animal, idx) => (
+                      <button
+                        key={animal.id}
+                        type="button"
+                        onClick={() => setSelectedAnimal(animal)}
+                        className="group flex w-[80vw] sm:w-[300px] lg:w-[320px] shrink-0 snap-start flex-col items-start rounded-2xl border border-[#272b36] bg-[#12141a] p-6 text-left transition-colors hover:border-[#f97316]/70 hover:bg-[#161922] cursor-pointer"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2 text-xs font-mono-num">
+                          <span className="text-[#f97316] font-semibold">
+                            {String(idx + 1).padStart(2, '0')} · {animal.category}
+                          </span>
+                          <span className="text-[#71717a] truncate">{animal.speed}</span>
+                        </div>
+
+                        <h4 className="mt-3 font-display text-xl font-bold text-[#f4f4f5] group-hover:text-[#fb923c] transition-colors">
+                          {animal.name}
+                        </h4>
+                        <div className="text-xs italic text-[#71717a]">{animal.latinName}</div>
+
+                        <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-[#a1a1aa] flex-1">
+                          {animal.summary}
+                        </p>
+
+                        <div className="mt-5 flex w-full items-center justify-between gap-2 border-t border-[#222630] pt-4 text-xs">
+                          <span className="text-[#a1a1aa] truncate">
+                            {animal.lifespan} · {animal.status}
+                          </span>
+                          <span className="shrink-0 font-semibold text-[#f97316] group-hover:translate-x-0.5 transition-transform">
+                            Lees meer →
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
