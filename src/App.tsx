@@ -1728,7 +1728,7 @@ export default function App() {
     }
   }, [isAppInstalled]);
 
-  // Count real site visit once per session (deferred so first frame paints instantly)
+  // Count real site visit at most once every 24 hours per browser (deferred so first frame paints instantly)
   useEffect(() => {
     const timer = window.setTimeout(() => {
       recordSiteVisitOnce()
@@ -1766,7 +1766,7 @@ export default function App() {
       let current: 'home' | 'reviews' | 'game' | 'weetjes' | 'dieren' = 'home';
       for (const id of sectionIds) {
         const el = document.getElementById(id);
-        if (el && el.offsetTop <= marker) {
+        if (el && el.getBoundingClientRect().top + scrollY <= marker) {
           current = id;
         }
       }
